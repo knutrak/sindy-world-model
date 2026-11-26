@@ -12,7 +12,9 @@ types; everything else is a fixed rule:
                 share of fire; candidates also the cross terms, alive counts and a constant
     withdraw    "rule": Blue's reach counts R (1 - wd) (Blue units don't fire while withdrawing, as the
                 scripts do), in fitting and rollouts; "fitted": a candidate R sigma wd for Blue attackers
-    alive       A_st' = p_st Hhat_st' A_st / H_st (+ focus term for Red), least squares
+    alive       A_st' = p_st Hhat_st' A_st / H_st (+ focus term for Red), least squares; option alive="stlsq":
+                selected by STLSQ (0.15, sign rule) from `alive_library` (the law, enemy alive / in reach, own
+                alive, a constant; docs/generalisation/25)
     distance    A's movement library with the team's reach, STLSQ (0.05); movement gates by curve_fit,
                 started from the marine values scaled by the scenario's mean attack reach
     closures    reach per type: derived share at rho, shifted by the type's front offset, measured start
@@ -410,6 +412,44 @@ def two_level_stlsq(theta, y, groups, threshold: float, base, always=()) -> np.n
     return coef / scale * ysd
 
 
+# ---- alive selected by STLSQ (docs/generalisation/24-25): option alive="stlsq" ----
+THR_ALIVE = 0.15
+ALIVE_SIGNS = {"law": 1, "law*focus": 1, "A_opp": -1, "R_opp": -1, "A_own": -1, "1": -1}
+
+
+def alive_library(rate, A, H, focus, A_opp, R_opp, side: str) -> dict:
+    """Candidates for the rate of units alive of one side and type (table scales). `rate` is the health rate
+    of the type (the model's in rollouts, the fitted health equation's on measured states when fitting).
+
+        law        A H'/H       units die in step with health (the frozen law's form, coefficient p)
+        law*focus  (Red only)   the same under Blue's focus fire
+        A_opp      enemy units alive, split by the fire share       (losses scale with enemy numbers)
+        R_opp      enemy units in reach, split by the fire share    (losses scale with enemy firing)
+        A_own      own units alive                                   (exponential losses)
+        1          a constant                                        (linear losses)
+    """
+    law = np.divide(rate * A, H, out=np.zeros_like(A), where=H > 1e-9)
+    F = {"law": law, "A_opp": A_opp, "R_opp": R_opp, "A_own": A, "1": np.ones_like(A)}
+    if side == "red":
+        F["law*focus"] = law * focus
+    return F
+
+
+def signed_stlsq(theta, y, names, threshold: float, signs: dict):
+    """`stlsq`; a kept term whose expected sign (`signs[name]`, when given) is wrong is dropped and the rest
+    refitted. Returns the coefficients and the dropped names."""
+    cols, dropped = list(range(len(names))), []
+    while True:
+        c = np.zeros(len(names))
+        c[cols] = stlsq(theta[:, cols], y, threshold)
+        bad = [j for j in cols if c[j] and signs.get(names[j]) and np.sign(c[j]) != signs[names[j]]]
+        if not bad:
+            return c, dropped
+        worst = max(bad, key=lambda j: abs(c[j]) * theta[:, j].std())
+        dropped.append(names[worst])
+        cols.remove(worst)
+
+
 def compart_step(comp: dict, key, A10, W10, H10, H10_next, HW10, h0, R10, U):
     """One rollout step of the compartment laws (docs/planning/13): returns alive, W and H_W (table
     scales)."""
@@ -447,11 +487,20 @@ class Pipeline:
         max_reach: float = AGENT_TARGET_RANGE,
         movement_wd: str = "gates",
         withdraw_radius: float | None = None,
+        alive: str = "law",
     ):
         """movement_wd: how the distance equation treats withdraw. "gates": A's fitted withdraw switches
         (close*wd, flee*wd); "rule": the scripts' rule, no switch fitted: candidates danger*wd (share of Blue
         with an enemy within `withdraw_radius`, which then walks away) and walk_r*wd (share of Red not in
-        reach, which walks towards Blue)."""
+        reach, which walks towards Blue).
+
+        alive: "law" (frozen): A' = p A H'/H (+ focus term for Red) by least squares. "stlsq": the alive
+        equation selected by STLSQ (threshold 0.15, sign rule) from `alive_library`, which offers the law next
+        to losses proportional to enemy alive, enemy in reach, own alive and a constant
+        (docs/generalisation/25). `p` is fitted either way and reported."""
+        if alive not in ("law", "stlsq"):
+            raise ValueError(alive)
+        self.alive = alive
         if movement_wd not in ("gates", "rule") or (movement_wd == "rule" and withdraw_radius is None):
             raise ValueError("movement_wd 'rule' needs withdraw_radius")
         self.movement_wd, self.withdraw_radius = movement_wd, withdraw_radius
@@ -518,6 +567,7 @@ class Pipeline:
         tt = self.L.types
         check_rows(rows, self.L)
         self.share, self.share_r2, self.alloc_b, self.coef, self.p = {}, {}, {}, {}, {}
+        self.alive_eq = {}  # filled only with alive="stlsq"
         n_opp = {s: 10 * sum(rows[f"alive_{OTHER[s]}_{t}"] for t in tt) for s in SIDES}
         for s in SIDES:
             o = OTHER[s]
@@ -574,6 +624,23 @@ class Pipeline:
                 X = np.column_stack([x, x * rows["focus"].to_numpy()]) if s == "red" else x[:, None]
                 pc, *_ = np.linalg.lstsq(X[ok], rows[f"d_alive_{s}_{t}"].to_numpy()[ok], rcond=None)
                 self.p[(s, t)] = (float(pc[0]), float(pc[1]) if s == "red" else 0.0)
+                if getattr(self, "alive", "law") == "stlsq":
+                    R_rule = {a: R_o[a] * (1 - wd) if o == "blue" else R_o[a] for a in tt}
+                    F = alive_library(
+                        theta @ c,
+                        al,
+                        h,
+                        rows["focus"].to_numpy(),
+                        sum(A_o[a] * sig[(a, t)] for a in tt),
+                        sum(R_rule[a] * sig[(a, t)] for a in tt),
+                        s,
+                    )
+                    names = list(F)
+                    th = np.column_stack([F[k][ok] for k in names])
+                    ca, dropped = signed_stlsq(
+                        th, rows[f"d_alive_{s}_{t}"].to_numpy()[ok], names, THR_ALIVE, ALIVE_SIGNS
+                    )
+                    self.alive_eq[(s, t)] = (names, ca, dropped)
         # distance: A's movement library with the team's measured reach
         T = team_rows(rows, self.L)
         self.P_team = {
@@ -650,6 +717,10 @@ class Pipeline:
         for (s, t), c in self.coef.items():
             out |= {f"health_{s}_{t}: {k}": v for k, v in c.items() if v}
         out |= {f"distance: {n}": c for n, c in zip(self.dist_names, self.dist_coef, strict=True) if c}
+        if getattr(self, "alive_eq", None):  # alive="stlsq": the selected terms replace p
+            for (s, t), (names, ca, _) in self.alive_eq.items():
+                out |= {f"alive_{s}_{t}: {k}": v for k, v in zip(names, ca, strict=True) if v}
+            return out
         for (s, t), (p, pf) in self.p.items():
             out[f"alive_{s}_{t}: p"] = p
             if pf:
@@ -658,7 +729,11 @@ class Pipeline:
 
     def complexity(self) -> dict:
         n = sum(int(v != 0) for c in self.coef.values() for v in c.values())
-        n += sum(1 + (pf != 0) for _, pf in self.p.values()) + int((self.dist_coef != 0).sum())
+        if getattr(self, "alive_eq", None):
+            n += sum(int(np.count_nonzero(ca)) for _, ca, _ in self.alive_eq.values())
+        else:
+            n += sum(1 + (pf != 0) for _, pf in self.p.values())
+        n += int((self.dist_coef != 0).sum())
         return {"terms": n, "closure numbers": 3 * len(self.share) + 3 * len(self.alloc_b)}
 
     # ---- simulation ----
@@ -761,6 +836,21 @@ class Pipeline:
                         )
                     newX[:, L.idx("health", s, t)] = h1
                     newX[:, L.idx("alive", s, t)] = A[(s, t)] * ratio**expo
+                    if getattr(self, "alive_eq", None) and spread is None:  # alive="stlsq"
+                        names, ca, _ = self.alive_eq[(s, t)]
+                        Rr = {a: R_o[a] * (1 - wd) if o == "blue" else R_o[a] for a in tt}
+                        Fa = alive_library(
+                            rate,
+                            A[(s, t)],
+                            h0,
+                            focus,
+                            sum(A_o[a] * sig[(a, t)] for a in tt),
+                            sum(Rr[a] * sig[(a, t)] for a in tt),
+                            s,
+                        )
+                        da = np.minimum(sum(ci * Fa[k] for k, ci in zip(names, ca, strict=True) if ci), 0)
+                        a1 = np.clip(A[(s, t)] + DT * da, 0, A[(s, t)])
+                        newX[:, L.idx("alive", s, t)] = np.where(h1 <= 1e-9, 0.0, a1)
                     if comp is not None:
                         j = L.pos(s, t)
                         a_new, w_new, hw_new = compart_step(

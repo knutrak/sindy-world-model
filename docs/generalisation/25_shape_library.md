@@ -79,3 +79,25 @@ Health error (mean over sides), margin R², distance error; paired bootstrap by 
   against −5 to −6 for close·adv) and do not change the health predictions.
 - None of this moves prediction: the frozen model's error is not in these equations' form (`23`: it is in the share in
   reach).
+
+## In the pipeline: option `alive="stlsq"` (26 Nov, later)
+
+`Pipeline(..., alive="stlsq")` (`src/sindy_wm/models/pipeline.py`: `alive_library`, `signed_stlsq`) selects the alive
+equation by STLSQ (threshold 0.15, sign rule) from the six candidates above, in fitting and rollouts. The default stays
+`alive="law"`, so every frozen model and result is unchanged (tests: `tests/test_alive_stlsq.py`).
+
+Refit with the frozen configuration on all train battles; health and distance equations come out identical to frozen
+in all three scenarios.
+
+| scenario | alive: frozen law | selected by STLSQ | terms | val health 1/2/4/8 s | val alive error |
+|---|---|---|---|---|---|
+| marines | 0.662 law; 0.562 law + 0.260 law·focus | identical | 10 → 10 | identical (within 0.1%) | identical |
+| marauders | 0.614; 0.535 + 0.159·focus | 0.614; **0.608 law** (focus dropped) | 10 → 9 | +0.0 to −0.2% | +0.2 to +0.8% |
+| mixed | Blue 0.578, 0.444; Red 0.506 + 0.155·focus, 0.376 + 0.139·focus | Blue identical; Red marine **0.352 law − 0.090 enemy in reach**, Red marauder **0.434 law** | 19 → 18 | −0.0 to −0.4% | −0.3 to +2.3% |
+
+Stability on marines (train subsets): the law alone (Blue) and law + focus (Red) at 300, 1,500, 3,000 and 6,000
+battles; at 600 battles Blue also keeps enemy in reach (−0.063, law 0.46), at the threshold.
+
+For marines the selected model is the frozen model, so the held-out test (test4) applies to it unchanged. For
+marauders and mixed the selected model differs (no focus term for Red); its health predictions on val are within 0.4%
+of frozen, but the held-out tests were run on the frozen model only.
