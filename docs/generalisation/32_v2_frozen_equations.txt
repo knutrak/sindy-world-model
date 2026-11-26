@@ -1,0 +1,74 @@
+## marines (('MARINE',)), walking: scaled; margin count check 0.000; points + fit 18 s
+blue marine: α 0.478; gates adv m0 1.29 w 1.20, hold m0 2.17 w 0.22, wd m0 2.27 w 0.38
+   c' = -0.291·walk_adv -0.278·walk_hold +0.184·contact +0.299·wd*out +0.366·D_opp   [R² 0.33, 5 terms]
+   s' = +0.112·contact -0.246·contact*s -0.057·s -0.073·1 +0.372·wd*contact -0.397·D_own +0.198·D_opp   [R² 0.22, 7 terms]
+      spread in contact → 0.13, time constant 3.30 s
+red marine: α 0.448; gates adv m0 1.79 w 1.44, hold m0 2.70 w 0.41, wd m0 2.85 w 0.52
+   c' = -0.206·walk_adv -0.230·walk_hold +0.355·wd*out +0.588·D_opp   [R² 0.26, 4 terms]
+   s' = -0.264·contact*s +0.287·wd*contact -0.381·D_own +0.237·D_opp   [R² 0.23, 4 terms]
+      spread in contact → 0.00, time constant 3.79 s
+
+## marauders (('MARAUDER',)), walking: scaled; margin count check 0.000; points + fit 8 s
+blue marauder: α 0.430; gates adv m0 0.71 w 0.45, hold m0 -0.11 w 0.53, wd m0 3.88 w 0.78
+   c' = -0.212·walk_adv -0.174·walk_hold +0.114·walk_wd +0.220·contact +0.676·wd*out +0.292·D_opp   [R² 0.32, 6 terms]
+   s' = -0.052·contact*s -0.114·s +0.796·wd*contact -0.606·D_own +0.230·D_opp   [R² 0.19, 5 terms]
+      spread in contact → 0.00, time constant 6.06 s
+red marauder: α 0.428; gates adv m0 1.08 w 0.55, hold m0 -0.38 w 0.72, wd m0 6.48 w 1.83
+   c' = -0.147·walk_adv -0.136·walk_hold +0.119·walk_wd +0.118·contact +0.688·wd*out +0.432·D_opp   [R² 0.26, 6 terms]
+   s' = -0.185·contact*s +0.042·1 +0.311·wd*contact -0.641·D_own +0.261·D_opp   [R² 0.20, 5 terms]
+      spread in contact → 0.22, time constant 5.40 s
+
+## stalkers (('STALKER',)), walking: scaled; margin count check 0.000; points + fit 8 s
+blue stalker: α 0.418; gates adv m0 0.64 w 0.43, hold m0 -0.23 w 0.49, wd m0 7.22 w 2.28
+   c' = -0.204·walk_adv -0.101·walk_hold +0.122·walk_wd +0.250·contact +1.221·wd*out +0.319·D_opp   [R² 0.36, 6 terms]
+   s' = -0.123·s +0.046·1 +0.844·wd*contact -0.699·D_own   [R² 0.14, 4 terms]
+      spread in contact → 0.37, time constant 8.10 s
+red stalker: α 0.427; gates adv m0 1.20 w 0.46, hold m0 -0.63 w 0.66, wd m0 2.84 w 0.17
+   c' = -0.123·walk_adv -0.079·walk_hold +0.115·walk_wd +0.183·contact +0.121·contact*c +0.851·wd*out +0.544·D_opp   [R² 0.25, 7 terms]
+   s' = -0.117·contact*s +0.046·1 +0.192·wd*contact -0.806·D_own +0.316·D_opp   [R² 0.14, 5 terms]
+      spread in contact → 0.39, time constant 8.52 s
+
+## mixed (('MARINE', 'MARAUDER')), walking: scaled; margin count check 0.000; points + fit 25 s
+blue marine: α 0.500; gates adv m0 0.78 w 0.56, hold m0 0.18 w 0.31, wd m0 3.69 w 0.97
+   c' = -0.202·walk_adv -0.178·walk_hold +0.071·walk_wd +0.158·contact +0.467·wd*out +0.322·D_opp   [R² 0.26, 6 terms]
+   s' = +0.063·contact -0.124·contact*s -0.119·s -0.023·1 +0.546·wd*contact -0.621·D_own +0.181·D_opp   [R² 0.19, 7 terms]
+      spread in contact → 0.16, time constant 4.11 s
+blue marauder: α 0.500; gates adv m0 2.04 w 1.79, hold m0 -0.24 w 0.75, wd m0 3.41 w 0.82
+   c' = -0.181·walk_adv -0.153·walk_hold +0.071·walk_wd +0.102·contact +0.297·wd*out +0.358·D_own +0.397·D_opp   [R² 0.24, 7 terms]
+   s' = -0.059·contact*s -0.111·s +0.401·wd*contact -0.823·D_own +0.116·D_opp   [R² 0.19, 5 terms]
+      spread in contact → 0.00, time constant 5.89 s
+red marine: α 0.500; gates adv m0 2.43 w 1.88, hold m0 -0.51 w 1.10, wd m0 4.18 w 0.70
+   c' = -0.127·walk_adv -0.131·walk_hold +0.085·walk_wd -0.177·contact*c +0.692·D_opp   [R² 0.19, 5 terms]
+   s' = +0.115·contact -0.336·contact*s -0.045·1 +0.339·wd*contact -0.551·D_own +0.190·D_opp   [R² 0.23, 6 terms]
+      spread in contact → 0.21, time constant 2.98 s
+red marauder: α 0.500; gates adv m0 2.66 w 2.16, hold m0 -0.51 w 0.88, wd m0 6.41 w 2.27
+   c' = -0.156·walk_adv -0.136·walk_hold +0.088·walk_wd +0.758·wd*out +0.280·D_own +0.574·D_opp   [R² 0.23, 6 terms]
+   s' = -0.157·contact*s +0.210·wd*contact -0.683·D_own +0.142·D_opp   [R² 0.13, 4 terms]
+      spread in contact → 0.00, time constant 6.37 s
+
+## triple (('MARINE', 'MARAUDER', 'STALKER')), walking: scaled; margin count check 0.000; points + fit 12 s
+blue marine: α 0.500; gates adv m0 2.25 w 1.65, hold m0 0.25 w 0.33, wd m0 3.79 w 0.98
+   c' = -0.130·walk_adv -0.110·walk_hold +0.073·walk_wd +0.638·wd*out +0.384·D_own +0.474·D_opp   [R² 0.19, 6 terms]
+   s' = +0.060·contact -0.094·contact*s -0.149·s +0.368·wd*contact -0.806·D_own   [R² 0.21, 5 terms]
+      spread in contact → 0.25, time constant 4.11 s
+blue marauder: α 0.500; gates adv m0 2.57 w 1.85, hold m0 -0.37 w 0.99, wd m0 3.73 w 0.92
+   c' = -0.122·walk_adv -0.098·walk_hold +0.075·walk_wd +0.500·wd*out +0.430·D_own +0.461·D_opp   [R² 0.19, 6 terms]
+   s' = -0.041·contact*s -0.123·s +0.353·wd*contact -0.833·D_own +0.129·D_opp   [R² 0.18, 5 terms]
+      spread in contact → 0.00, time constant 6.09 s
+blue stalker: α 0.500; gates adv m0 2.15 w 1.50, hold m0 -0.41 w 0.87, wd m0 4.19 w 1.42
+   c' = -0.125·walk_adv -0.112·walk_hold +0.079·walk_wd +0.125·contact +0.118·contact*c +0.768·wd*out +0.408·D_own +0.343·D_opp   [R² 0.20, 8 terms]
+   s' = -0.119·s +0.388·wd*contact -0.917·D_own   [R² 0.16, 3 terms]
+      spread in contact → 0.00, time constant 8.43 s
+red marine: α 0.500; gates adv m0 1.60 w 0.76, hold m0 10.00 w 3.37, wd m0 4.65 w 0.91
+   c' = -0.097·walk_adv -0.121·walk_hold +0.087·walk_wd +0.317·D_own +0.794·D_opp   [R² 0.15, 5 terms]
+   s' = +0.077·contact -0.279·contact*s -0.055·s +0.309·wd*contact -0.772·D_own   [R² 0.23, 5 terms]
+      spread in contact → 0.23, time constant 2.99 s
+red marauder: α 0.500; gates adv m0 2.21 w 1.41, hold m0 -0.61 w 1.03, wd m0 7.03 w 2.40
+   c' = -0.104·walk_adv -0.107·walk_hold +0.101·walk_wd +0.773·wd*out +0.283·D_own +0.628·D_opp   [R² 0.19, 6 terms]
+   s' = -0.163·contact*s +0.221·wd*contact -0.806·D_own +0.171·D_opp   [R² 0.16, 4 terms]
+      spread in contact → 0.00, time constant 6.12 s
+red stalker: α 0.500; gates adv m0 2.18 w 1.42, hold m0 -0.77 w 1.02, wd m0 7.69 w 2.51
+   c' = -0.097·walk_adv -0.075·walk_hold +0.077·walk_wd +0.664·wd*out +0.351·D_own +0.593·D_opp   [R² 0.18, 6 terms]
+   s' = -0.125·contact*s +0.204·wd*contact -0.882·D_own   [R² 0.14, 3 terms]
+      spread in contact → 0.00, time constant 8.02 s
+
