@@ -1,49 +1,56 @@
-# ruff: noqa: B023, E402, E501, UP031
-"""Can a regeneration term be found in stalker health (exp07 train)?"""
+# ruff: noqa: E501
+"""How much stalker shield recovers, before and after a unit's first hit (val only) -> docs/checks/shield_regen.md.
+
+The game (smaclite/env/units/unit.py): a hit sets a 10 s shield cooldown; once it is 0 the shield recovers 2 per second.
+uv run --no-sync python experiments/checks/shield_regen.py
+"""
 
 import numpy as np
-import pandas as pd
 
-from sindy_wm.models.intent_model import r2, stlsq
-from sindy_wm.paths import DATA_DIR
+from sindy_wm.io import storage
+from sindy_wm.paths import PROJECT_ROOT, RAW_DIR
 
-r = pd.read_parquet(DATA_DIR / "processed" / "exp07_stalkers_typed" / "rates_train_w9.parquet")
-for s in ("blue", "red"):
-    o = "red" if s == "blue" else "blue"
-    y = r[f"d_health_{s}_stalker"].to_numpy()
-    R = r[f"reach_{o}_stalker"].to_numpy().copy()
-    if s == "red":
-        R = R * (1 - r["withdraw"].to_numpy())
-    Aown = r[f"alive_{s}_stalker"].to_numpy()
-    Aopp = r[f"alive_{o}_stalker"].to_numpy()
-    Hdef = Aown - r[f"health_{s}_stalker"].to_numpy()
-    one = np.ones(len(y))
-    print(
-        f"\n== {s} loses; health unit = 10 stalkers (1600 hp); regen if every unit regenerates: +{2 * 10 / 1600:.4f} per unit of A (tens)"
+DOC = PROJECT_ROOT / "docs" / "checks" / "shield_regen.md"
+KEY = ["episode_idx", "team", "unit_id"]  # unit ids repeat across the two teams
+
+
+def one(exp):
+    d = RAW_DIR / exp / "val"
+    s = storage.load_snapshots(d, storage.load_episode_index(d)["episode_idx"].tolist())
+    s = s[s.unit_type == "STALKER"].sort_values([*KEY, "step"])
+    g = s.groupby(KEY)
+    ds = g["shield"].diff()
+    dmg = -(ds.clip(upper=0) + g["hp"].diff().clip(upper=0))
+    hit_before = (
+        dmg.gt(0).groupby([s[k] for k in KEY]).transform(lambda x: x.cumsum().shift(fill_value=0) > 0)
     )
-    for lab, cols in (
-        ("R only", {"R": R}),
-        ("R + own alive", {"R": R, "A_own": Aown}),
-        ("R + own missing health", {"R": R, "missing": Hdef}),
-        ("R + opponent alive (in library)", {"R": R, "A_opp": Aopp}),
-        ("R + constant", {"R": R, "1": one}),
-    ):
-        X = np.column_stack(list(cols.values()))
-        c, *_ = np.linalg.lstsq(X, y, rcond=None)
-        es = [abs(v) * (x.std() if x.std() > 1e-9 else 1) / y.std() for v, x in zip(c, X.T, strict=False)]
-        print(
-            f"  {lab:32s}",
-            {k: round(float(v), 4) for k, v in zip(cols, c, strict=False)},
-            "effect",
-            [round(float(e), 3) for e in es],
-            f"R2 {r2(y, X @ c):.4f}",
-            "k/game %.2f" % (-c[0] / 0.079),
-        )
-    Xall = np.column_stack([R, Aown, Hdef, Aopp, one])
-    print(
-        "  STLSQ 0.15 / 0.05 / 0.02 on all:",
-        [
-            dict(zip(["R", "A_own", "missing", "A_opp", "1"], np.round(stlsq(Xall, y, t), 4), strict=False))
-            for t in (0.15, 0.05, 0.02)
-        ],
+    gain, total = ds.clip(lower=0), dmg.sum()
+    start = s[s.step == 0]
+    return (
+        f"| {exp} | {s.episode_idx.nunique()} | {np.median(start.shield / start.max_shield):.2f} | "
+        f"{gain[~hit_before].sum() / total:.1%} | {gain[hit_before].sum() / total:.1%} |"
     )
+
+
+def main():
+    lines = [
+        "# Shield recovery of stalkers (val, 27 Nov)",
+        "",
+        "Script: `experiments/checks/shield_regen.py`. Recovered shield as a share of all damage dealt to stalkers"
+        " (shield + hp lost), split by whether the unit had been hit before.",
+        "",
+        "| data | battles | start shield / max (median) | recovered before first hit | recovered after a hit |",
+        "|---|---|---|---|---|",
+        *(one(e) for e in ("exp07_stalkers", "exp12_triple")),
+        "",
+        "Reading: recovery during combat is small. The larger part is shield refilling during the approach, because the"
+        " sampler's start health fraction lowers the shield too and an unhit unit has no cooldown running. No equation of"
+        " the model lets health rise. Reported as a limitation (report, section Limitations); not modelled.",
+        "",
+    ]
+    DOC.write_text("\n".join(lines))
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()
