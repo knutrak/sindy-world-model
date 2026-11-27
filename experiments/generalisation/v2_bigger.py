@@ -24,9 +24,21 @@ SETS = {  # set -> army whose models are used
 }
 LARGEST = {"marines": "marines_big", "marauders": "marauders_big"}
 DOC = ROOT / "docs" / "generalisation" / "35_v2_bigger.md"
+PLAN = "34_v2_bigger_plan.md"
+PARTS = {  # second part (plan 36): mixed and three types; `v2_bigger.py mix` -> 37
+    "mix": (
+        {"mixed_ctrl": "mixed", "mixed_big": "mixed", "triple_ctrl": "triple", "triple_big": "triple"},
+        {"mixed": "mixed_big", "triple": "triple_big"},
+        ROOT / "docs" / "generalisation" / "37_v2_bigger_mix.md",
+        "36_v2_bigger_mix_plan.md",
+    )
+}
 
 
 def main():
+    global SETS, LARGEST, DOC, PLAN
+    if len(sys.argv) > 1:
+        SETS, LARGEST, DOC, PLAN = PARTS[sys.argv[1]]
     V2B.check_frozen()
     V2B.EXP = "exp16_bigger"
     v2 = pickle.load(open(V2B.FROZEN / "frozen_v2.pkl", "rb"))
@@ -67,7 +79,7 @@ def main():
     lines = [
         "# Bigger battles: v2 against the own pipeline outside the training sizes: results",
         "",
-        "Plan: `34_v2_bigger_plan.md`. Script: `experiments/generalisation/v2_bigger.py` (the blind test's evaluation).",
+        f"Plan: `{PLAN}`. Script: `experiments/generalisation/v2_bigger.py` (the blind test's evaluation).",
         "Data: exp16 (seeds 63 x00 000 +), 500 battles per set. Frozen models unchanged.",
         "",
         "## Rules",

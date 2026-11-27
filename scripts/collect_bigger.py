@@ -9,7 +9,7 @@ uv run scripts/collect_bigger.py marines_big
 
 import argparse
 
-from sindy_wm.envs.episode_sampling import CloseBattleSampler
+from sindy_wm.envs.episode_sampling import CloseBattleSampler, MixedBattleSampler, TripleMixSampler
 from sindy_wm.envs.intents import IntentSchedule
 from sindy_wm.io.collect import collect
 from sindy_wm.paths import RAW_DIR
@@ -32,6 +32,11 @@ SETS = {  # scenario, sampler, withdraw radius, first seed
         MRD,
         63_400_000,
     ),
+    # second part (docs/generalisation/36_v2_bigger_mix_plan.md): mixed and three types, the map allows 25 per side
+    "mixed_ctrl": ("mixed_m_mrd", MixedBattleSampler(red_units=(6, 14)), 8.0, 63_500_000),
+    "mixed_big": ("mixed_m_mrd", MixedBattleSampler(red_units=(15, 18)), 8.0, 63_600_000),
+    "triple_ctrl": ("mixed_m_mrd_s", TripleMixSampler(red_units=(6, 14)), 8.0, 63_700_000),
+    "triple_big": ("mixed_m_mrd_s", TripleMixSampler(red_units=(15, 18)), 8.0, 63_800_000),
 }
 
 
