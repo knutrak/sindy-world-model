@@ -1,0 +1,155 @@
+# ruff: noqa: E501
+"""Write the report's appendix A (frozen equations of pipeline v2) from the frozen model files.
+
+uv run --no-sync python experiments/report/appendix_equations.py report/appendices/A_equations.tex
+Health, alive and distance: each army's own pipeline model; centre and spread: data/processed/v2_blind/frozen_v2.pkl.
+"""
+
+import pickle
+import sys
+
+from sindy_wm.paths import DATA_DIR
+
+P = DATA_DIR / "processed"
+GEN = pickle.load(open(P / "final_exploration" / "generalisation_frozen.pkl", "rb"))
+OWN = {
+    "marines": GEN["marines"],
+    "marauders": GEN["marauders"],
+    "stalkers": pickle.load(open(P / "exp07_stalkers_typed" / "stalker_model.pkl", "rb")),
+    "mixed": GEN["mixed"],
+    "triple": pickle.load(open(P / "exp12_triple_typed" / "triple_model.pkl", "rb")),
+}
+V2 = pickle.load(open(P / "v2_blind" / "frozen_v2.pkl", "rb"))
+TITLE = {
+    "marines": "Marines",
+    "marauders": "Marauders",
+    "stalkers": "Stalkers",
+    "mixed": "Mixed marines and marauders",
+    "triple": "Three unit types",
+}
+AB = {"marine": "mar", "marauder": "mrd", "stalker": "stk"}
+SIDE = {"blue": r"\Blue", "red": r"\Red"}
+OPP = {"blue": "red", "red": "blue"}
+DIST = {
+    "close*adv": r"u_{\var{adv}} g_{\var{adv}}",
+    "close*hold*far": r"u_{\var{hold}} g_{\var{hold}} (1-\kappa)",
+    "close*hold*contact": r"u_{\var{hold}} g_{\var{adv}} \kappa",
+    "walk_r*wd": r"u_{\var{wd}} (1-n_\Red)",
+    "danger*wd": r"u_{\var{wd}} \delta",
+}
+C = {
+    "walk_adv": r"u_{\var{adv}} V_{\var{adv}} \Phi_c",
+    "walk_hold": r"u_{\var{hold}} V_{\var{hold}} \Phi_c",
+    "walk_wd": r"u_{\var{wd}} V_{\var{wd}} \Phi_c",
+    "contact": r"\chi",
+    "contact*c": r"\chi c",
+    "wd*out": r"u_{\var{wd}} (1-\Phi_c)",
+    "D_own": r"D_{\text{own}}",
+    "D_opp": r"D_{\text{opp}}",
+}
+S = {
+    "contact": r"\chi",
+    "contact*s": r"\chi \Delta",
+    "s": r"\Delta",
+    "1": "",
+    "adv*contact": r"u_{\var{adv}} \chi",
+    "hold*contact": r"u_{\var{hold}} \chi",
+    "wd*contact": r"u_{\var{wd}} \chi",
+    "D_own": r"D_{\text{own}}",
+    "D_opp": r"D_{\text{opp}}",
+}
+
+
+def terms(pairs):
+    out = ""
+    for i, (v, t) in enumerate(pairs):
+        sign = "-" if v < 0 else ("+" if i else "")
+        out += f" {sign} {abs(v):.3f}" + (rf"\, {t}" if t else "")
+    return out.strip() or "0"
+
+
+def eq(lhs, pairs, n=4):
+    """One aligned equation, broken after every n terms."""
+    if not pairs:
+        return rf"  {lhs} &= 0"
+    parts = [pairs[i : i + n] for i in range(0, len(pairs), n)]
+    out = rf"  {lhs} &= {terms(parts[0])}"
+    for q in parts[1:]:
+        t = terms(q)
+        out += r" \notag \\ &\quad " + (t if t.startswith("-") else "+ " + t)
+    return out
+
+
+def army(name):
+    m, cs = OWN[name], V2[name]
+    co = m.coefficients()
+    types = [t.lower() for t in m.L.types]
+    L = [rf"\section{{{TITLE[name]}}}", r"\begin{align}"]
+    rows = []
+    for s in ("blue", "red"):
+        for t in types:
+            att = [
+                (v, rf"\reach{{{SIDE[OPP[s]]}}}{{{AB[a]}}}")
+                for a in types
+                if (v := co.get(f"health_{s}_{t}: R[{a}]*s[{t}]", 0))
+            ]
+            body = terms(att)
+            body = rf"\bigl({body}\bigr)" if len(att) > 1 else body
+            rows.append(
+                rf"  \ddt{{\health{{{SIDE[s]}}}{{{AB[t]}}}}} &= {body}\, \share{{{SIDE[s]}}}{{{AB[t]}}}"
+            )
+    for s in ("blue", "red"):
+        for t in types:
+            p, f = co.get(f"alive_{s}_{t}: p", 0), co.get(f"alive_{s}_{t}: focus", 0)
+            pp = f"({p:.3f} + {f:.3f}\\, u_{{\\var{{focus}}}})" if f else f"{p:.3f}"
+            rows.append(
+                rf"  \ddt{{\ln \alive{{{SIDE[s]}}}{{{AB[t]}}}}} &= {pp}\, \ddt{{\ln \health{{{SIDE[s]}}}{{{AB[t]}}}}}"
+            )
+    d = [(co[f"distance: {k}"], v) for k, v in DIST.items() if co.get(f"distance: {k}")]
+    rows.append(eq(r"\ddt{\dist}", d, 3))
+    L.append(" \\\\\n".join(rows))
+    L += [r"\end{align}", "Centre and spread of the margins:", r"\begin{align}"]
+    rows = []
+    for s in ("blue", "red"):
+        for t in types:
+            k = (s, t)
+            names, coef, _ = cs["eqs"][k]["c"]
+            rows.append(
+                eq(
+                    rf"\ddt{{\cen{{{SIDE[s]}}}{{{AB[t]}}}}}",
+                    [(v, C[n]) for n, v in zip(names, coef, strict=True) if v],
+                )
+            )
+            names, coef, _ = cs["eqs"][k]["s"]
+            rows.append(
+                eq(
+                    rf"\ddt{{\spread{{{SIDE[s]}}}{{{AB[t]}}}}}",
+                    [(v, S[n]) for n, v in zip(names, coef, strict=True) if v],
+                )
+            )
+    L.append(" \\\\\n".join(rows))
+    L.append(r"\end{align}")
+    al = ", ".join(rf"${SIDE[s]}$ {AB[t]} {cs['alpha'][(s, t)]:.3f}" for s in ("blue", "red") for t in types)
+    L.append(rf"Median position $\alpha$: {al}.")
+    return "\n".join(L)
+
+
+HEAD = r"""\chapter{The frozen equations}
+\label{app:equations}
+
+\begin{guide}
+Generated by \repo{experiments/report/appendix_equations.py} from the frozen model files (fitted on train): health,
+alive and distance from each army's own pipeline model, centre and spread from \repo{data/processed/v2_blind/frozen_v2.pkl}
+(also in \repo{docs/generalisation/32_v2_frozen_equations.txt}). Regenerate rather than edit by hand.
+\end{guide}
+
+The notation is that of \cref{ch:method}.
+$\reach{\Blue}{}$ counts Blue units in reach, multiplied by $(1 - u_{\var{wd}})$ as Blue does not fire while withdrawing, and the health rates are in target units per second.
+In the centre and spread equations, $c$, $\Delta$ and $\chi$ are the centre, spread and contact gate of the side and type on the left, $\Phi_c = \Phi(c/0.3)$, $V_m$ is the closing speed of movement $m$ from the walking speeds, and $D_{\text{own}}$ and $D_{\text{opp}}$ are the death rates of the own type and of all the enemy's units (\cref{sec:met:margins}).
+The numbers $\alpha$ place the median between the front and the back (\cref{sec:met:shares}).
+"""
+
+if __name__ == "__main__":
+    text = HEAD + "\n" + "\n\n".join(army(a) for a in OWN) + "\n"
+    open(sys.argv[1], "w").write(text)
+    print(text[:3000])
