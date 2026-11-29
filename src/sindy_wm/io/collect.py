@@ -28,6 +28,7 @@ def collect(
     spawn_distance_range: tuple[float, float] = (8.0, 16.0),
     sampler: EpisodeSampler | None = None,
     red_policy=None,
+    full_shields: bool = False,
 ) -> None:
     """Play n_episodes with consecutive seeds and save them as a new dataset in dataset_dir.
 
@@ -56,6 +57,8 @@ def collect(
             draws are added to its line in the episode index. Replaces
             `randomize_spawn`/`spawn_distance_range`, which must be left at
             their defaults. Same scenario requirement as `randomize_spawn`.
+        full_shields: Start shields full and take the start health from hp first (see
+            `envs.episode._set_start_health`); recorded in the manifest.
         red_policy: Optional `MirrorRed` that plays Red with its own intents (see
             `envs.episode.play_episode`); None keeps the game's scripted Red.
     """
@@ -69,6 +72,8 @@ def collect(
     config = dataset_config(
         scenario, step_mul, policy, seeds, max_steps, randomize_spawn, spawn_distance_range, sampler
     )
+    rule = "full shields, health from hp first" if full_shields else "hp and shield scaled"
+    config["start_health_rule"] = rule
     if red_policy is not None:
         from sindy_wm.envs.episode import RED_SEED_OFFSET
 
@@ -96,6 +101,7 @@ def collect(
                 max_steps=max_steps,
                 start_health=settings.start_health,
                 red_policy=red_policy,
+                full_shields=full_shields,
             )
             storage.save_episode(dataset_dir, idx, episode, extra=settings.record())
             continue

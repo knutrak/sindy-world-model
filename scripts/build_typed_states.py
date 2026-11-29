@@ -24,6 +24,8 @@ from sindy_wm.states.typed import load_typed_states  # noqa: E402
 
 MAX_REACH = 6.0  # SMAClite's AGENT_TARGET_RANGE
 INTENT_COLS = ("segment", "movement", "target", "branched", "reverted", "branch_at")
+# Red playing its own intents (MirrorRed, docs/final/00_protocol.md) adds the same columns prefixed red_
+INTENT_COLS = (*INTENT_COLS, *(f"red_{c}" for c in INTENT_COLS))
 
 
 def build_one(job: tuple[str, str, tuple[str, ...]]) -> pd.DataFrame:

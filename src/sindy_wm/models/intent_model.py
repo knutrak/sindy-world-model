@@ -48,6 +48,10 @@ def add_controls(states: pd.DataFrame) -> pd.DataFrame:
     for m in MOVEMENTS:
         states[m] = (states["movement"] == m).astype(float)
     states["focus"] = (states["target"] == "focus").astype(float)
+    if "red_movement" in states:  # Red with its own intents: red_advance, red_hold, red_withdraw, red_focus
+        for m in MOVEMENTS:
+            states[f"red_{m}"] = (states["red_movement"] == m).astype(float)
+        states["red_focus"] = (states["red_target"] == "focus").astype(float)
     states[SHAPE] = states[SHAPE].fillna(0)
     states["distance"] = states.groupby(level=0)["distance"].ffill().bfill()
     return states

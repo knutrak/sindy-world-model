@@ -40,3 +40,21 @@ def test_red_follows_its_movement():
     start, end = s[s.step == 0][["x", "y"]].mean(), s[s.step == s.step.max()][["x", "y"]].mean()
     blue0 = ep.snapshots[(ep.snapshots.team == "blue") & (ep.snapshots.step == 0)][["x", "y"]].mean()
     assert np.linalg.norm(end - blue0) < np.linalg.norm(start - blue0)  # Red walked towards Blue
+
+
+def test_full_shields_rule_keeps_total_and_fills_shields():
+    from sindy_wm.envs.episode import _set_start_health
+
+    env = make_env("10s_vs_10s", step_mul=2)
+    env.reset(seed=1)
+    _set_start_health(env, 0.6, 0.3, full_shields=True)
+    g = env.unwrapped
+    for units, f in ((g.agents, 0.6), (g.enemies, 0.3)):
+        for u in units.values():
+            assert np.isclose(u.hp + u.shield, max(1.0, f * (u.max_hp + u.max_shield)))
+            if f * (u.max_hp + u.max_shield) - u.max_shield >= 1:
+                assert u.shield == u.max_shield
+    env.reset(seed=1)
+    _set_start_health(env, 0.6, 0.6)  # old rule unchanged: both scaled
+    u = next(iter(g.agents.values()))
+    assert np.isclose(u.shield, 0.6 * u.max_shield) and np.isclose(u.hp, 0.6 * u.max_hp)

@@ -44,6 +44,7 @@ def play_episode(
     max_steps: int = 200,
     start_health: tuple[float, float] | None = None,
     red_policy=None,
+    full_shields: bool = False,
 ) -> Episode:
     """Play one episode with the given policy and record it.
 
@@ -58,13 +59,15 @@ def play_episode(
         start_health: (Blue, Red) fraction of full health (hp and shield) that
             every unit of that side starts with, e.g. (1.0, 0.6) for a damaged
             Red side. Applied right after reset, so the step-0 snapshot shows it.
+        full_shields: If True, the start health is taken from hp first and shields start full (see
+            `_set_start_health`); the default False keeps the old rule, which scales both.
         red_policy: Optional `MirrorRed` (envs/mirror.py) that plays Red. It is reset with its own
             random stream, seed + RED_SEED_OFFSET, so a random Red schedule is independent of Blue's,
             and it sets Red's commands just before every env.step. None keeps the game's scripted Red.
     """
     env.reset(seed=seed)
     if start_health is not None:
-        _set_start_health(env, *start_health)
+        _set_start_health(env, *start_health, full_shields=full_shields)
     policy.reset(seed)
     if red_policy is not None:
         red_policy.reset(seed + RED_SEED_OFFSET)
@@ -107,13 +110,24 @@ def play_episode(
     )
 
 
-def _set_start_health(env: gym.Env, blue: float, red: float) -> None:
-    """Scale every unit's hp and shield to a fraction of its maximum (at least 1 hp, so it is alive)."""
+def _set_start_health(env: gym.Env, blue: float, red: float, full_shields: bool = False) -> None:
+    """Give every unit a fraction of its full health (hp + shield), at least 1 hp so it is alive.
+
+    Old rule (default): hp and shield are both scaled by the fraction, so a damaged stalker refills its
+    shield while the sides approach (docs/checks/shield_regen.md). With `full_shields`, the same total is
+    taken from hp first: the shield stays full and hp = fraction * (max_hp + max_shield) - max_shield; only
+    if that would leave less than 1 hp is the shield lowered too (docs/final/00_protocol.md).
+    """
     for fraction in (blue, red):
         if not 0.0 < fraction <= 1.0:
             raise ValueError(f"start_health fractions must be in (0, 1], got {fraction}")
     game = env.unwrapped
     for units, fraction in ((game.agents, blue), (game.enemies, red)):
         for unit in units.values():
-            unit.hp = max(1.0, fraction * unit.max_hp)
-            unit.shield = fraction * unit.max_shield
+            if not full_shields or unit.max_shield <= 0:
+                unit.hp = max(1.0, fraction * unit.max_hp)
+                unit.shield = fraction * unit.max_shield
+                continue
+            total = fraction * (unit.max_hp + unit.max_shield)
+            unit.hp = max(1.0, total - unit.max_shield)
+            unit.shield = min(unit.max_shield, max(0.0, total - unit.hp))
