@@ -1,0 +1,42 @@
+"""Red playing its own intents during recording (`play_episode(..., red_policy=MirrorRed(...))`)."""
+
+import numpy as np
+
+from sindy_wm.envs.episode import play_episode
+from sindy_wm.envs.intents import IntentSchedule
+from sindy_wm.envs.mirror import MirrorRed
+from sindy_wm.envs.scenarios import make_env
+
+
+def _play(red, seed=5, steps=60):
+    env = make_env("10m_vs_10m", step_mul=2)
+    return play_episode(env, IntentSchedule(withdraw_radius=7.0), seed=seed, max_steps=steps, red_policy=red)
+
+
+def test_red_controls_recorded_and_independent_of_blue():
+    ep = _play(MirrorRed(IntentSchedule(withdraw_radius=7.0)))
+    c = ep.controls
+    for col in ("red_segment", "red_movement", "red_target"):
+        assert col in c
+    assert c["red_movement"].notna().all()
+    # Red has its own random stream, so its schedule is not a copy of Blue's
+    assert not (c["movement"].equals(c["red_movement"]) and c["segment"].equals(c["red_segment"]))
+
+
+def test_without_red_policy_nothing_changes():
+    a = _play(None)
+    b = _play(None)
+    assert not any(col.startswith("red_") for col in a.controls)
+    assert a.n_steps == b.n_steps
+    assert np.allclose(
+        a.snapshots[["x", "y", "hp"]].to_numpy(), b.snapshots[["x", "y", "hp"]].to_numpy(), equal_nan=True
+    )
+
+
+def test_red_follows_its_movement():
+    ep = _play(MirrorRed(IntentSchedule(segment_seconds=None, movement_weights=(1.0, 0.0, 0.0))), steps=24)
+    assert (ep.controls["red_movement"] == "advance").all()
+    s = ep.snapshots[ep.snapshots.team == "red"]
+    start, end = s[s.step == 0][["x", "y"]].mean(), s[s.step == s.step.max()][["x", "y"]].mean()
+    blue0 = ep.snapshots[(ep.snapshots.team == "blue") & (ep.snapshots.step == 0)][["x", "y"]].mean()
+    assert np.linalg.norm(end - blue0) < np.linalg.norm(start - blue0)  # Red walked towards Blue

@@ -8,6 +8,8 @@ import pandas as pd
 from sindy_wm.envs.policies import Policy
 from sindy_wm.envs.smaclite_snapshot import SnapshotLogger
 
+RED_SEED_OFFSET = 1_000_000_007  # Red's random stream: seed + this (independent of Blue's schedule)
+
 
 @dataclass
 class Episode:
@@ -22,7 +24,8 @@ class Episode:
         battle_won: True if all Red units were killed.
         truncated: True if the episode was stopped by max_steps.
         controls: The policy's setting at every step (`Policy.setting()`), one
-            row per step: the control input a model with control would use.
+            row per step: the control input a model with control would use. With a
+            Red policy, Red's setting is added in columns prefixed `red_`.
     """
 
     snapshots: pd.DataFrame
@@ -40,6 +43,7 @@ def play_episode(
     seed: int,
     max_steps: int = 200,
     start_health: tuple[float, float] | None = None,
+    red_policy=None,
 ) -> Episode:
     """Play one episode with the given policy and record it.
 
@@ -54,11 +58,16 @@ def play_episode(
         start_health: (Blue, Red) fraction of full health (hp and shield) that
             every unit of that side starts with, e.g. (1.0, 0.6) for a damaged
             Red side. Applied right after reset, so the step-0 snapshot shows it.
+        red_policy: Optional `MirrorRed` (envs/mirror.py) that plays Red. It is reset with its own
+            random stream, seed + RED_SEED_OFFSET, so a random Red schedule is independent of Blue's,
+            and it sets Red's commands just before every env.step. None keeps the game's scripted Red.
     """
     env.reset(seed=seed)
     if start_health is not None:
         _set_start_health(env, *start_health)
     policy.reset(seed)
+    if red_policy is not None:
+        red_policy.reset(seed + RED_SEED_OFFSET)
     logger = SnapshotLogger(env)
     frames = [logger.start_episode()]
     # SMAClite expects actions ordered by Blue unit id 0, 1, ..., n_agents - 1
@@ -73,7 +82,11 @@ def play_episode(
             truncated = True
             break
         actions = policy.act(env)
-        control_rows.append({"step": step, **policy.setting()})
+        row = {"step": step, **policy.setting()}
+        if red_policy is not None:
+            red_policy.apply(env)
+            row |= {f"red_{k}": v for k, v in red_policy.policy.setting().items()}
+        control_rows.append(row)
         action_rows += [
             {"step": step, "unit_id": uid, "action": a} for uid, a in zip(blue_ids, actions, strict=True)
         ]

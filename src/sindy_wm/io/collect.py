@@ -27,6 +27,7 @@ def collect(
     randomize_spawn: bool = False,
     spawn_distance_range: tuple[float, float] = (8.0, 16.0),
     sampler: EpisodeSampler | None = None,
+    red_policy=None,
 ) -> None:
     """Play n_episodes with consecutive seeds and save them as a new dataset in dataset_dir.
 
@@ -55,6 +56,8 @@ def collect(
             draws are added to its line in the episode index. Replaces
             `randomize_spawn`/`spawn_distance_range`, which must be left at
             their defaults. Same scenario requirement as `randomize_spawn`.
+        red_policy: Optional `MirrorRed` that plays Red with its own intents (see
+            `envs.episode.play_episode`); None keeps the game's scripted Red.
     """
     if sampler is not None and randomize_spawn:
         raise ValueError("Pass either sampler or randomize_spawn: the sampler draws the spawn itself.")
@@ -66,6 +69,14 @@ def collect(
     config = dataset_config(
         scenario, step_mul, policy, seeds, max_steps, randomize_spawn, spawn_distance_range, sampler
     )
+    if red_policy is not None:
+        from sindy_wm.envs.episode import RED_SEED_OFFSET
+
+        config["red_policy"] = {
+            **red_policy.policy.config(),
+            "played_by": "MirrorRed (envs/mirror.py)",
+            "seed": f"episode seed + {RED_SEED_OFFSET}",
+        }
     storage.create_dataset(dataset_dir, config=config, description=description, allow_dirty=allow_dirty)
     for idx, seed in enumerate(seeds):
         if sampler is not None:
@@ -79,7 +90,12 @@ def collect(
                 unit_types=types,
             )
             episode = play_episode(
-                episode_env, policy, seed=seed, max_steps=max_steps, start_health=settings.start_health
+                episode_env,
+                policy,
+                seed=seed,
+                max_steps=max_steps,
+                start_health=settings.start_health,
+                red_policy=red_policy,
             )
             storage.save_episode(dataset_dir, idx, episode, extra=settings.record())
             continue
@@ -90,7 +106,7 @@ def collect(
             episode_env = make_env(scenario, step_mul=step_mul, spawn=spawn)
         else:
             episode_env = env
-        episode = play_episode(episode_env, policy, seed=seed, max_steps=max_steps)
+        episode = play_episode(episode_env, policy, seed=seed, max_steps=max_steps, red_policy=red_policy)
         storage.save_episode(dataset_dir, idx, episode)
     storage.finalize_dataset(dataset_dir)
 
