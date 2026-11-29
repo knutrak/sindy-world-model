@@ -1,0 +1,146 @@
+# Final dataset and world model: protocol (draft 28 Nov 2026; data decisions fixed 29 Nov)
+
+Draft by Claude for Knut to edit. Decisions marked **[decide]** are open; the recommendation is given with each.
+Nothing here is collected yet. When agreed, this file is committed before the pilot, and changes after that are
+added as dated amendments.
+
+## Purpose
+
+One dataset and one world model as the report's final result. The earlier datasets (exp06-exp16) and models (the
+closure model, per-army v2) become the development history in the report. The final model is the best model found
+on the new training and validation data; an untouched test split gives one final check of how it does on unseen
+battles. There are no pass rules: the test numbers are reported as they come.
+
+## What changes from the earlier data
+
+1. **Red has intents too.** Red is played by `MirrorRed` (`src/sindy_wm/envs/mirror.py`) with its own random intent
+   schedule, drawn the same way as Blue's. The data records both sides' intents.
+2. **Shields start full.** Today `_set_start_health` (`src/sindy_wm/envs/episode.py`) scales hp and shield by the
+   same fraction, so stalkers refill their shields while the sides approach (about 10 % of all damage,
+   `docs/checks/shield_regen.md`). New rule: the side's total health fraction is kept, but it is taken from hp
+   first: shield = max_shield, hp = max(1, f · (max_hp + max_shield) − max_shield); only if that would leave hp
+   below 1 is the shield lowered too. Units without shields are unchanged.
+3. **All army types and sizes in one dataset**, with Red 6-18 units (the map's limit for armies with marauders).
+
+## Data design
+
+**Army types** (five), the same mix on both sides as in the earlier samplers:
+
+| type | sampler | unit size | withdraw radius |
+|---|---|---|---|
+| marines | `CloseBattleSampler` | 0.75 | 7.0 |
+| marauders | `CloseBattleSampler(unit_size=1.125)` | 1.125 | 7 × 7.125 / 5.75 |
+| stalkers | `CloseBattleSampler` | (as exp07) | 7 × 7.25 / 5.75 |
+| mixed marines + marauders | `MixedBattleSampler` | 1.125 | 8.0 |
+| three types | `TripleMixSampler` | 1.25 | 8.0 |
+
+**Decided 29 Nov (data):** stalkers' unit size 1.25; withdraw radius per army type as before; Red redraws when
+both sides would withdraw (kept with probability 0.25; `RedIntentSchedule`); split sizes as in the table. Dataset
+`data/raw/exp17_final/<type>/<split>[_<shard>]`, script `scripts/collect_final.py`, seeds per type in blocks of
+20,000 within each split (marines +0, marauders +20,000, stalkers +40,000, mixed +60,000, three types +80,000), large
+splits in shards of 1,000. Dry run (20 battles per type, scratch): both sides withdrawing in 0.2-1.4 % of steps.
+
+**[decided: 1.25] Stalkers' unit size.** exp07 used the sampler's default 0.75 (the marine size), although a stalker is
+bigger (1.25 in `TripleMixSampler`); the size only sets the spawn formation's spacing and the map's limit.
+Recommendation: 1.25, so the spawn matches the unit and the limit (25 per side) is the same as for the other armies.
+
+**[decided: per type, as before] Withdraw radius per army type or one value for all.** Recommendation: keep the earlier values (the model
+takes the radius as an input anyway), so the scripts behave as in the development data.
+
+**Sizes:** Red 6-18 units, Blue 0.75-1.33 × Red (at most 24, checked against the map before collection); strength
+ratio, health fractions and spawn as in `CloseBattleSampler`.
+
+**Intents, both sides:** `IntentSchedule` as before (segments of 1-4 s; movement weights advance 0.5, hold 0.3,
+withdraw 0.2; target nearest or focus), drawn independently for Blue and Red from different random streams.
+**[decided: redraw, keep 0.25] Down-weight both sides withdrawing at once** (no fight until the 90 s limit). Recommendation: redraw
+Red's segment if both would withdraw, so such pairs stay rare but possible; report the realised pair shares.
+
+**Map:** the same open band as all earlier data. Other maps are left out of this dataset (the model has no map
+input); a bigger open map or maps with terrain can be a later test-only set.
+
+## Splits and seeds (new range 64 x00 000 +, never used before)
+
+| split | per army type | total | seeds | use |
+|---|---|---|---|---|
+| pilot | 100 | 500 | 64 000 000 + | end-to-end check of code only; never used for results |
+| train | 6,000 | 30,000 | 64 100 000 + | fitting and all experiments |
+| val | 1,000 | 5,000 | 64 200 000 + | choosing between variants; reported as development results |
+| test | 2,000 | 10,000 | 64 300 000 + | untouched until the final model is chosen; evaluated once |
+| test, game's Red | 1,000 | 5,000 | 64 400 000 + | Red played by the game's script; links to the earlier results |
+
+Within each split the army types get consecutive blocks of 20,000 seeds (e.g. train marines 64 100 000, marauders
+64 120 000, ...). **[decided: as above]** Estimated collection time about 2 hours on 8 processes,
+processing about 1 hour, about 3-5 GB on disk.
+
+## Code work before the pilot
+
+1. Collection with `MirrorRed` and Red's own `IntentSchedule`; Red's intents saved in the controls like Blue's.
+2. The shield rule above, as a new option of `_set_start_health` (the old behaviour stays the default, so earlier
+   data can be reproduced).
+3. Typed states and rates with Red's controls; the candidate libraries take each side's own intents (Red's centre
+   and spread equations get Red's movement terms; the closing speed is own speed × own side walks + enemy speed ×
+   enemy side walks).
+4. Rollout and the world-model interface accept intents for both sides; Red's intent defaults to "keep the current
+   one" when a planner does not give it.
+5. Tests for each of these.
+
+**Cutoff:** if collection with Red's intents does not work end to end on the pilot by **6 Dec 2026**, fall back to
+the game's scripted Red for all splits, with everything else in this protocol unchanged.
+
+## Pilot (500 battles)
+
+Only to check that collection, states, fitting, rollout and evaluation run end to end and give finite, plausible
+numbers. Bugs found on the pilot may be fixed; no model choice is made from it, and its numbers are not reported.
+
+## Development (train and val, free)
+
+Any experiments, fitted on train and compared on val. A short log in `docs/final/01_development_log.md`: one line
+per variant (what, why, the val result), so the report can say how many variants were tried. Starting points to
+decide among on val:
+
+- **[decide] One fit across all army types, or one per type.** Recommendation: try both; the report's main model
+  is one fit if it costs little on val against the per-type fits.
+- **[decide] Blue and Red share their equations** (same coefficients, each side with its own intents).
+  Recommendation: try it; with intents on both sides it is the natural form and halves the terms.
+- **[decide] Alive equation: hand law or selected by SINDy.** First understand why the selection is empty for
+  stalkers (`docs/generalisation/39_v2_alive_selected.md`).
+- **[decide] Threshold for the centre and spread equations,** from the stability analysis
+  (`docs/generalisation/38_v2_stability.md`) rather than tuned freely.
+- **[decide] Drop the centroid distance equation** (nothing in v2 uses it). Recommendation: drop it.
+- **[decide] A context term for the army's mix** (the type's share of its own army) in the alive and centre
+  equations. Recommendation: offer it as a candidate and keep it only if SINDy selects it.
+- **[decide] One walking term for all movements** instead of one per movement.
+- Learning curve: refit on a quarter and a half of train; report whether the terms and coefficients have settled.
+
+## The final check (test)
+
+When the model is chosen, its code and fitted files are committed with checksums, and the test split is evaluated
+once. Reported: health error and margin R² at 1, 2, 4 and 8 s for each army type, against the reference models
+below, with 95 % bootstrap intervals by battle. **[decide] Horizons also as a share of the typical battle length per
+army type.** No pass rules; whatever comes out is reported. If the model is changed after the test, the changed
+model's test numbers are reported as such.
+
+**Reference models, fitted on the same train:** per-type v2, the closure model, Lanchester's aimed-fire law,
+persistence and linear extrapolation; **[decide]** the neural network baseline (recommendation: include it, it shows
+the price of readability on the same data).
+
+**Planning (optional, after the test):** the final model in the planner against the best fixed intent and the
+perfect model, with Red played by the game's script and by a random intent schedule. **[decide]** whether this is in
+scope before the deadline.
+
+## In the report
+
+- Chapter 5 describes the final model and this protocol; chapter 6 reports the development results (val, labelled)
+  and the test numbers; the earlier datasets and models are summarised as the path to the final design.
+- The pilot is mentioned but not reported.
+
+## Timeline (proposal)
+
+| when | what |
+|---|---|
+| by 1 Dec | protocol agreed and committed |
+| by 6 Dec | code for Red's intents and the shield rule, tests, pilot (cutoff) |
+| 7 Dec | collection and processing |
+| 7-14 Dec | development on train and val |
+| about 15 Dec | final model chosen, test evaluated |
+| 15-25 Dec | chapters 5 and 6 |

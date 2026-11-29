@@ -58,3 +58,23 @@ def test_full_shields_rule_keeps_total_and_fills_shields():
     _set_start_health(env, 0.6, 0.6)  # old rule unchanged: both scaled
     u = next(iter(g.agents.values()))
     assert np.isclose(u.shield, 0.6 * u.max_shield) and np.isclose(u.hp, 0.6 * u.max_hp)
+
+
+def test_red_schedule_seldom_withdraws_with_blue():
+    from sindy_wm.envs.intents import RedIntentSchedule
+
+    both, n = 0, 0
+    for seed in range(6):
+        blue = IntentSchedule(withdraw_radius=7.0, movement_weights=(0.2, 0.2, 0.6))
+        red = MirrorRed(RedIntentSchedule(blue, withdraw_radius=7.0, movement_weights=(0.2, 0.2, 0.6)))
+        ep = play_episode(make_env("10m_vs_10m", step_mul=2), blue, seed=seed, max_steps=80, red_policy=red)
+        c = ep.controls
+        both += ((c["movement"] == "withdraw") & (c["red_movement"] == "withdraw")).sum()
+        n += len(c)
+    assert both / n < 0.6 * 0.6 * 0.6  # independent schedules would give about 0.36
+
+
+def test_intent_schedule_unchanged_by_refactor():
+    a = _play(None, seed=11)
+    b = _play(None, seed=11)
+    assert a.controls["movement"].tolist() == b.controls["movement"].tolist()

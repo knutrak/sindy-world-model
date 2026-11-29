@@ -289,6 +289,11 @@ class IntentSchedule(Policy):
         self._current: IntentPolicy | None = None
 
     def act(self, env: gym.Env) -> list[int]:
+        self._advance(env)
+        return self._current.act(env)
+
+    def _advance(self, env: gym.Env) -> None:
+        """Pick or keep this step's intent (branch, revert or a new segment) and count the step."""
         branch_step = round(self._branch_at / env.seconds_per_step)
         if self.branch_intent is not None and not self._branched and self._step >= branch_step:
             self._current = IntentPolicy(*self.branch_intent, withdraw_radius=self.withdraw_radius)
@@ -315,7 +320,6 @@ class IntentSchedule(Policy):
                 self._next_switch = self._step + max(1, round(seconds / env.seconds_per_step))
             self._segment += 1
         self._step += 1
-        return self._current.act(env)
 
     def setting(self) -> dict:
         if self._current is None:
@@ -328,3 +332,46 @@ class IntentSchedule(Policy):
             "reverted": self._reverted,
             "branch_at": self._branch_at,
         }
+
+
+class RedIntentSchedule(IntentSchedule):
+    """Red's random intents for the final dataset (docs/final/00_protocol.md): an `IntentSchedule` that seldom
+    withdraws at the same time as Blue.
+
+    Both sides withdrawing means no fight until the time limit. When, at a step, Blue's current movement is
+    withdraw and Red's is too, Red keeps it with probability `keep_both_withdraw`; otherwise Red's movement
+    is redrawn between advance and hold (with their weights) for the rest of its segment, with the same
+    target. The decision is made once per such overlap, from its own random stream, so Red's main schedule
+    is unchanged.
+    Play it through `MirrorRed`, which calls `act` after Blue's policy has chosen for the step.
+    """
+
+    def __init__(self, blue: IntentSchedule, keep_both_withdraw: float = 0.25, **kwargs):
+        super().__init__(**kwargs)
+        self.blue = blue
+        self.keep_both_withdraw = keep_both_withdraw
+
+    def params(self) -> dict:
+        extra = {"keep_both_withdraw": self.keep_both_withdraw, "coupled_to": "Blue's schedule"}
+        return super().params() | extra
+
+    def reset(self, seed: int | None = None) -> None:
+        super().reset(seed)
+        self._overlap_rng = np.random.default_rng(None if seed is None else [seed, 4])
+        self._overlap_decided = False
+
+    def act(self, env: gym.Env) -> list[int]:
+        segment = self._segment
+        self._advance(env)  # the schedule exactly as IntentSchedule's
+        if self._segment != segment:
+            self._overlap_decided = False
+        blue = getattr(self.blue, "_current", None)
+        both = blue is not None and blue.movement == "withdraw" and self._current.movement == "withdraw"
+        if both and not self._overlap_decided:
+            self._overlap_decided = True
+            if self._overlap_rng.random() >= self.keep_both_withdraw:
+                w = np.array(self.movement_weights[:2], float)
+                movement = MOVEMENTS[int(self._overlap_rng.choice(2, p=w / w.sum()))]
+                target = self._current.target
+                self._current = IntentPolicy(movement, target, withdraw_radius=self.withdraw_radius)
+        return self._current.act(env)
