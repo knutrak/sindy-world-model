@@ -588,3 +588,26 @@ class _TrueReach:
         m.__class__ = TrueReachPipeline
         assert isinstance(m, Pipeline)
         return m
+
+
+class CentreSpreadPlannerPolicy(PipelinePlannerPolicy):
+    """`PipelinePlannerPolicy` with pipeline v2 as its world model (`models.centre_spread`): the centre and
+    spread of the margins are read from the live snapshot (`states.margins.margin_points`) and rolled out with
+    the v2 equations `cs` on top of the army's own pipeline model `base` (docs/planning/52)."""
+
+    def __init__(self, base, cs, **kw):
+        super().__init__(base, **kw)
+        self.base, self.cs = base, cs
+
+    def predict(self, env) -> np.ndarray:
+        from sindy_wm.models.centre_spread import CentreSpreadPipeline, start_points
+        from sindy_wm.states.margins import margin_points
+
+        row = self.live_state(env)
+        B = typed_batch_from_row(row, self.base.L, self._U)
+        B["pts0"], cols = start_points(margin_points(self._snap, self.types), len(self._U))
+        model = CentreSpreadPipeline.make(self.base, "fit", self.cs, cols)
+        with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+            Y = model.L.team_view(model.rollout(B))
+        self._Y = Y
+        return Y[:, -1, 0] - Y[:, -1, 1]

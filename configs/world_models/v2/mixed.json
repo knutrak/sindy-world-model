@@ -1,0 +1,541 @@
+{
+ "format": 1,
+ "name": "mixed",
+ "info": {
+  "source": "docs/generalisation/32_v2_blind_plan.md, 33_v2_blind.md",
+  "train": "exp08_mixed/train",
+  "held_out": "exp15_v2_blind/mixed",
+  "reliable_horizon_s": 4,
+  "reliable_rule": "longest blind-test horizon with margin R\u00b2 >= 0.3 (point estimate)",
+  "held_out_error": {
+   "horizon_s": [
+    1,
+    2,
+    4,
+    8
+   ],
+   "hp": [
+    9.012260467387238,
+    16.041975200799627,
+    29.9563855004215,
+    50.53092010777851
+   ],
+   "margin_r2": [
+    0.4502416976894785,
+    0.4833903193065584,
+    0.3781289824387881,
+    -0.09438410819181486
+   ]
+  }
+ },
+ "equations": [
+  "H_B^marine' = -0.1784\u00b7R[marine]*s[marine] -0.1651\u00b7R[marauder]*s[marine]",
+  "H_B^marauder' = -0.0600\u00b7R[marine]*s[marauder] -0.1127\u00b7R[marauder]*s[marauder]",
+  "H_R^marine' = -0.1892\u00b7R[marine]*s[marine] -0.1719\u00b7R[marauder]*s[marine]",
+  "H_R^marauder' = -0.0599\u00b7R[marine]*s[marauder] -0.1170\u00b7R[marauder]*s[marauder]",
+  "(ln A_B^marine)' = (0.578) \u00b7 (ln H_B^marine)'",
+  "(ln A_B^marauder)' = (0.444) \u00b7 (ln H_B^marauder)'",
+  "(ln A_R^marine)' = (0.506 +0.155\u00b7focus) \u00b7 (ln H_R^marine)'",
+  "(ln A_R^marauder)' = (0.376 +0.139\u00b7focus) \u00b7 (ln H_R^marauder)'",
+  "d' = -0.340\u00b7walk_r*wd +0.708\u00b7danger*wd -5.434\u00b7close*adv -3.081\u00b7close*hold*far -5.263\u00b7close*hold*contact",
+  "reach from the centre c and spread s of the margins (walking: scaled)",
+  "alpha_B^marine = 0.500",
+  "c_B^marine' = -0.202\u00b7walk_adv -0.178\u00b7walk_hold +0.071\u00b7walk_wd +0.158\u00b7contact +0.467\u00b7wd*out +0.322\u00b7D_opp",
+  "s_B^marine' = +0.063\u00b7contact -0.124\u00b7contact*s -0.119\u00b7s -0.023\u00b71 +0.546\u00b7wd*contact -0.621\u00b7D_own +0.181\u00b7D_opp",
+  "alpha_B^marauder = 0.500",
+  "c_B^marauder' = -0.181\u00b7walk_adv -0.153\u00b7walk_hold +0.071\u00b7walk_wd +0.102\u00b7contact +0.297\u00b7wd*out +0.358\u00b7D_own +0.397\u00b7D_opp",
+  "s_B^marauder' = -0.059\u00b7contact*s -0.111\u00b7s +0.401\u00b7wd*contact -0.823\u00b7D_own +0.116\u00b7D_opp",
+  "alpha_R^marine = 0.500",
+  "c_R^marine' = -0.127\u00b7walk_adv -0.131\u00b7walk_hold +0.085\u00b7walk_wd -0.177\u00b7contact*c +0.692\u00b7D_opp",
+  "s_R^marine' = +0.115\u00b7contact -0.336\u00b7contact*s -0.045\u00b71 +0.339\u00b7wd*contact -0.551\u00b7D_own +0.190\u00b7D_opp",
+  "alpha_R^marauder = 0.500",
+  "c_R^marauder' = -0.156\u00b7walk_adv -0.136\u00b7walk_hold +0.088\u00b7walk_wd +0.758\u00b7wd*out +0.280\u00b7D_own +0.574\u00b7D_opp",
+  "s_R^marauder' = -0.157\u00b7contact*s +0.210\u00b7wd*contact -0.683\u00b7D_own +0.142\u00b7D_opp"
+ ],
+ "model": {
+  "types": [
+   "marine",
+   "marauder"
+  ],
+  "spec": {
+   "withdraw": "rule",
+   "alloc": "rule",
+   "thr_health": 0.15,
+   "thr_distance": 0.05,
+   "max_reach": 6.0,
+   "movement_wd": "rule",
+   "withdraw_radius": 8.0
+  },
+  "rho": {
+   "marine": 5.84375,
+   "marauder": 6.0
+  },
+  "health": {
+   "blue:marine": {
+    "R[marine]*s[marine]": -0.17844440040259063,
+    "R[marine]*s[marauder]": 0.0,
+    "A[marine]": 0.0,
+    "R[marauder]*s[marine]": -0.16513147570498143,
+    "R[marauder]*s[marauder]": 0.0,
+    "A[marauder]": 0.0,
+    "1": 0.0
+   },
+   "blue:marauder": {
+    "R[marine]*s[marine]": 0.0,
+    "R[marine]*s[marauder]": -0.059968330537899954,
+    "A[marine]": 0.0,
+    "R[marauder]*s[marine]": 0.0,
+    "R[marauder]*s[marauder]": -0.11270889081621707,
+    "A[marauder]": 0.0,
+    "1": 0.0
+   },
+   "red:marine": {
+    "R[marine]*s[marine]": -0.18923864544275315,
+    "R[marine]*s[marauder]": 0.0,
+    "A[marine]": 0.0,
+    "R[marauder]*s[marine]": -0.17185784524002556,
+    "R[marauder]*s[marauder]": 0.0,
+    "A[marauder]": 0.0,
+    "1": 0.0
+   },
+   "red:marauder": {
+    "R[marine]*s[marine]": 0.0,
+    "R[marine]*s[marauder]": -0.05989828083868364,
+    "A[marine]": 0.0,
+    "R[marauder]*s[marine]": 0.0,
+    "R[marauder]*s[marauder]": -0.11700110873209428,
+    "A[marauder]": 0.0,
+    "1": 0.0
+   }
+  },
+  "alive": {
+   "blue:marine": [
+    0.577633128442073,
+    0.0
+   ],
+   "blue:marauder": [
+    0.4435480580383089,
+    0.0
+   ],
+   "red:marine": [
+    0.5056311024821203,
+    0.15541113911165425
+   ],
+   "red:marauder": [
+    0.3755229419053051,
+    0.13947331511538083
+   ]
+  },
+  "distance": {
+   "Rb": 0.0,
+   "Rr": 0.0,
+   "Ab": 0.0,
+   "Ar": 0.0,
+   "Rb*hold": 0.0,
+   "Rr*hold": 0.0,
+   "Ab*hold": 0.0,
+   "Ar*hold": 0.0,
+   "Rb*wd": 0.0,
+   "Rr*wd": 0.0,
+   "Ab*wd": 0.0,
+   "Ar*wd": 0.0,
+   "Rb*focus": 0.0,
+   "Rr*focus": 0.0,
+   "Ab*focus": 0.0,
+   "Ar*focus": 0.0,
+   "gate": 0.0,
+   "near": 0.0,
+   "walk_r": 0.0,
+   "walk_b": 0.0,
+   "danger": 0.0,
+   "gate*adv": 0.0,
+   "near*adv": 0.0,
+   "walk_r*adv": 0.0,
+   "walk_b*adv": 0.0,
+   "danger*adv": 0.0,
+   "gate*hold": 0.0,
+   "near*hold": 0.0,
+   "walk_r*hold": 0.0,
+   "walk_b*hold": 0.0,
+   "danger*hold": 0.0,
+   "gate*wd": 0.0,
+   "near*wd": 0.0,
+   "walk_r*wd": -0.33998337712553367,
+   "walk_b*wd": 0.0,
+   "danger*wd": 0.7079854746758876,
+   "close*adv": -5.433655978382468,
+   "close*hold": 0.0,
+   "close*wd": 0.0,
+   "flee*wd": 0.0,
+   "close*hold*far": -3.080803842000414,
+   "close*hold*contact": -5.262860412258454,
+   "walk_b*hold*contact": 0.0,
+   "1": 0.0
+  },
+  "reach_closure": {
+   "blue:marine": [
+    0.7514255067734663,
+    0.690873314567953,
+    0.9174212225557822
+   ],
+   "blue:marauder": [
+    1.014649684826138,
+    0.6945790687122108,
+    1.0371784815911507
+   ],
+   "red:marine": [
+    1.7603346880686808,
+    0.5718554552217198,
+    1.120636729745315
+   ],
+   "red:marauder": [
+    1.2111485746762665,
+    0.44083189739018946,
+    1.257521968799394
+   ]
+  },
+  "target_choice": {
+   "blue:marine": [
+    -0.010645914997485795,
+    0.8806131792308253,
+    1.7883422750084563
+   ],
+   "blue:marauder": [
+    -0.11442292905775892,
+    0.9302117148288492,
+    1.6931525369644784
+   ],
+   "red:marine": [
+    0.7303910976408695,
+    1.1226138364379747,
+    2.239895552774382
+   ],
+   "red:marauder": [
+    0.435849263761715,
+    1.034893587979798,
+    1.8659620749525199
+   ]
+  },
+  "team_closure": {
+   "form": "derived",
+   "gates": {
+    "advance": [
+     5.4423463891322,
+     7.84830097940629,
+     -0.3649645290933942,
+     0.10342398995781234,
+     0.02135626368400556,
+     0.5501184499623152,
+     1.2178194946689325,
+     -0.00018600553369692353
+    ],
+    "hold": [
+     3.252642852479212,
+     15.804235027240196,
+     -1.0955494699502222,
+     -7.323961948230143,
+     1.8923936467758828,
+     -2.4955902006990125,
+     2.0182276206864733,
+     -2.1226259099513786e-06
+    ],
+    "withdraw": [
+     0.0,
+     99.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ]
+   },
+   "share_blue": [
+    0.9343110427220777,
+    0.7239927790717076,
+    1.081035195914958,
+    5.921875
+   ],
+   "share_red": [
+    1.137514805819596,
+    0.497400047247359,
+    1.429912859439438,
+    5.921875
+   ]
+  }
+ },
+ "kind": "v2",
+ "centre_spread": {
+  "walk": "scaled",
+  "alpha": {
+   "blue:marine": 0.5,
+   "blue:marauder": 0.5,
+   "red:marine": 0.5,
+   "red:marauder": 0.5
+  },
+  "gates": {
+   "blue:marine": {
+    "adv": [
+     0.7812076010500121,
+     0.5590920050092086
+    ],
+    "hold": [
+     0.17654457041928243,
+     0.30773786697725225
+    ],
+    "wd": [
+     3.688088899048143,
+     0.9719434133102848
+    ]
+   },
+   "blue:marauder": {
+    "adv": [
+     2.0449659425540436,
+     1.7898783895957724
+    ],
+    "hold": [
+     -0.2392240657898935,
+     0.7481886663966423
+    ],
+    "wd": [
+     3.4146238508075597,
+     0.8168327327477919
+    ]
+   },
+   "red:marine": {
+    "adv": [
+     2.4274700464792267,
+     1.8847723505972094
+    ],
+    "hold": [
+     -0.5093882803212991,
+     1.0970672537844397
+    ],
+    "wd": [
+     4.179823542597929,
+     0.7002953688060263
+    ]
+   },
+   "red:marauder": {
+    "adv": [
+     2.6580173832110416,
+     2.1564581502955225
+    ],
+    "hold": [
+     -0.506668104373366,
+     0.8751831028731984
+    ],
+    "wd": [
+     6.407580690033347,
+     2.271228335841962
+    ]
+   }
+  },
+  "eqs": {
+   "blue:marine": {
+    "c": {
+     "names": [
+      "walk_adv",
+      "walk_hold",
+      "walk_wd",
+      "contact",
+      "contact*c",
+      "wd*out",
+      "D_own",
+      "D_opp"
+     ],
+     "coef": [
+      -0.20239365412696683,
+      -0.17835206092320322,
+      0.07061642562261541,
+      0.15842696045198837,
+      0.0,
+      0.4667537135679794,
+      0.0,
+      0.32194246185401115
+     ],
+     "r2": 0.2594904263936484
+    },
+    "s": {
+     "names": [
+      "contact",
+      "contact*s",
+      "s",
+      "1",
+      "adv*contact",
+      "hold*contact",
+      "wd*contact",
+      "D_own",
+      "D_opp"
+     ],
+     "coef": [
+      0.06264805182330824,
+      -0.1238390909445156,
+      -0.11930904529607188,
+      -0.02329806495769295,
+      0.0,
+      0.0,
+      0.5463210429400494,
+      -0.6208387662509894,
+      0.1814562346931544
+     ],
+     "r2": 0.19231726750942724
+    }
+   },
+   "blue:marauder": {
+    "c": {
+     "names": [
+      "walk_adv",
+      "walk_hold",
+      "walk_wd",
+      "contact",
+      "contact*c",
+      "wd*out",
+      "D_own",
+      "D_opp"
+     ],
+     "coef": [
+      -0.1809229725766058,
+      -0.1528594744235949,
+      0.07124980882740985,
+      0.10150194147479784,
+      0.0,
+      0.2974635837166691,
+      0.35802271635004496,
+      0.3967106203423547
+     ],
+     "r2": 0.24160826321541162
+    },
+    "s": {
+     "names": [
+      "contact",
+      "contact*s",
+      "s",
+      "1",
+      "adv*contact",
+      "hold*contact",
+      "wd*contact",
+      "D_own",
+      "D_opp"
+     ],
+     "coef": [
+      0.0,
+      -0.05853048022316805,
+      -0.11130582955298693,
+      0.0,
+      0.0,
+      0.0,
+      0.4006253446828831,
+      -0.823179718514753,
+      0.11568436183200634
+     ],
+     "r2": 0.18834514650143885
+    }
+   },
+   "red:marine": {
+    "c": {
+     "names": [
+      "walk_adv",
+      "walk_hold",
+      "walk_wd",
+      "contact",
+      "contact*c",
+      "wd*out",
+      "D_own",
+      "D_opp"
+     ],
+     "coef": [
+      -0.12650933529456465,
+      -0.13096051976546627,
+      0.08546670718618117,
+      0.0,
+      -0.17702926569979044,
+      0.0,
+      0.0,
+      0.6923804922144204
+     ],
+     "r2": 0.18612446547770778
+    },
+    "s": {
+     "names": [
+      "contact",
+      "contact*s",
+      "s",
+      "1",
+      "adv*contact",
+      "hold*contact",
+      "wd*contact",
+      "D_own",
+      "D_opp"
+     ],
+     "coef": [
+      0.1148188914600449,
+      -0.3358408599254416,
+      0.0,
+      -0.04496653218147793,
+      0.0,
+      0.0,
+      0.33941744752401143,
+      -0.5508514661634338,
+      0.1900472079031426
+     ],
+     "r2": 0.2299708526145261
+    }
+   },
+   "red:marauder": {
+    "c": {
+     "names": [
+      "walk_adv",
+      "walk_hold",
+      "walk_wd",
+      "contact",
+      "contact*c",
+      "wd*out",
+      "D_own",
+      "D_opp"
+     ],
+     "coef": [
+      -0.155771826619435,
+      -0.136141955050894,
+      0.087856987098886,
+      0.0,
+      0.0,
+      0.7577570743319003,
+      0.28045406251066685,
+      0.5743547056054144
+     ],
+     "r2": 0.23018778359183012
+    },
+    "s": {
+     "names": [
+      "contact",
+      "contact*s",
+      "s",
+      "1",
+      "adv*contact",
+      "hold*contact",
+      "wd*contact",
+      "D_own",
+      "D_opp"
+     ],
+     "coef": [
+      0.0,
+      -0.15705129614991953,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.20995502223758844,
+      -0.683189978188272,
+      0.14210548818708577
+     ],
+     "r2": 0.1320307135573806
+    }
+   }
+  }
+ }
+}

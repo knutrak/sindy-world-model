@@ -1,6 +1,7 @@
-"""The world-model interface (`sindy_wm.world_model`) gives exactly the frozen pipeline's numbers,
-in game units, and refuses input the models were not fitted for."""
+"""The world-model interface (`sindy_wm.world_model`) gives exactly the frozen models' numbers (pipeline v2,
+the default, and the closure pipeline), in game units, and refuses input the models were not fitted for."""
 
+import json
 import pickle
 
 import numpy as np
@@ -9,13 +10,15 @@ import pytest
 
 from sindy_wm.envs.episode_sampling import CloseBattleSampler, MixedBattleSampler
 from sindy_wm.envs.intents import IntentSchedule
-from sindy_wm.envs.planner import CANDIDATES
+from sindy_wm.envs.planner import CANDIDATES, CentreSpreadPlannerPolicy, PipelinePlannerPolicy
 from sindy_wm.envs.scenarios import load_map_info, make_env, walkable_bounds
 from sindy_wm.envs.smaclite_snapshot import SnapshotLogger
+from sindy_wm.models import centre_spread as CS
 from sindy_wm.models.intent_model import DT, control_vector
 from sindy_wm.paths import DATA_DIR, PROJECT_ROOT
+from sindy_wm.states.margins import margin_points
 from sindy_wm.states.typed import typed_states
-from sindy_wm.world_model import INTENTS, WorldModel, parse_intent, plan_controls
+from sindy_wm.world_model import INTENTS, KINDS, MODEL_DIR, WorldModel, parse_intent, plan_controls
 
 FROZEN = DATA_DIR / "processed" / "final_exploration" / "generalisation_frozen.pkl"
 CASES = {
@@ -59,23 +62,52 @@ def _played(name, seed=3, steps=400):
 
 
 def test_available_and_repr():
-    assert WorldModel.available() == ["marauders", "marines", "mixed"]
-    assert "marines" in repr(WorldModel.load("marines"))
+    for kind in KINDS:
+        assert WorldModel.available(kind) == ["marauders", "marines", "mixed"]
+    assert WorldModel.load("marines").kind == "v2"
+    assert "'marines', v2" in repr(WorldModel.load("marines"))
+    assert "'marines', closure" in repr(WorldModel.load("marines", model="closure"))
     with pytest.raises(FileNotFoundError, match="available"):
         WorldModel.load("zealots")
+    with pytest.raises(ValueError, match="model must be one of"):
+        WorldModel.load("marines", model="v3")
 
 
 @pytest.mark.parametrize("name", WorldModel.available())
 def test_equations_are_the_documented_ones(name):
     doc = (PROJECT_ROOT / "docs" / "generalisation" / "06_frozen_equations.md").read_text()
-    assert WorldModel.load(name).equations() in doc
+    closure = WorldModel.load(name, model="closure").equations()
+    assert closure in doc
+    v2 = WorldModel.load(name).equations()
+    assert v2.startswith(closure) and f"c_B^{WorldModel.load(name).types[0]}'" in v2
 
 
 @pytest.mark.parametrize("name", WorldModel.available())
-def test_save_load_round_trip_is_exact(name, tmp_path):
-    wm = WorldModel.load(name)
+def test_v2_files_hold_the_closure_pipeline_and_the_frozen_v2(name):
+    v2, closure = WorldModel.load(name), WorldModel.load(name, model="closure")
+    a, b = (
+        json.loads((MODEL_DIR / "v2" / f"{name}.json").read_text()),
+        json.loads((MODEL_DIR / f"{name}.json").read_text()),
+    )
+    assert a["model"] == b["model"] and v2.pipeline.withdraw_radius == closure.pipeline.withdraw_radius
+    if CS.FROZEN_V2.exists():
+        frozen = CS.load_frozen()[name]
+        assert v2.centre_spread["walk"] == frozen["walk"] and v2.centre_spread["alpha"] == frozen["alpha"]
+        assert v2.centre_spread["gates"] == frozen["gates"]
+        for k, eqs in frozen["eqs"].items():
+            for q, (names, coef, r2) in eqs.items():
+                n2, c2, r22 = v2.centre_spread["eqs"][k][q]
+                assert n2 == names and r22 == r2
+                np.testing.assert_array_equal(c2, coef)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("name", WorldModel.available())
+def test_save_load_round_trip_is_exact(name, kind, tmp_path):
+    wm = WorldModel.load(name, model=kind)
     wm.save(tmp_path / "copy.json")
     again = WorldModel.load(tmp_path / "copy.json")
+    assert again.kind == kind
     again.save(tmp_path / "copy2.json")
     assert (tmp_path / "copy.json").read_text() == (tmp_path / "copy2.json").read_text()
 
@@ -84,7 +116,7 @@ def test_save_load_round_trip_is_exact(name, tmp_path):
 @pytest.mark.parametrize("name", list(CASES))
 def test_exported_model_rolls_out_exactly_as_the_frozen_one(name):
     """Same state, same controls: the JSON model and the original pickle give bitwise-equal rollouts."""
-    frozen, wm = pickle.load(open(FROZEN, "rb"))[name], WorldModel.load(name)
+    frozen, wm = pickle.load(open(FROZEN, "rb"))[name], WorldModel.load(name, model="closure")
     checked = 0
     for env, _, _ in _played(name):
         state = wm.observe(env)
@@ -112,6 +144,44 @@ def test_exported_model_rolls_out_exactly_as_the_frozen_one(name):
     assert checked >= 25
 
 
+@pytest.mark.skipif(not (FROZEN.exists() and CS.FROZEN_V2.exists()), reason="frozen models not built")
+@pytest.mark.parametrize("name", list(CASES))
+def test_exported_v2_rolls_out_exactly_as_the_frozen_one(name):
+    """v2: the JSON model and the frozen pickles (own pipeline + frozen_v2.pkl), with the margin points of the
+    recorded snapshot, give bitwise-equal rollouts."""
+    wm = WorldModel.load(name)
+    frozen = CS.CentreSpreadPipeline
+    base, cs = CS.base_model(name), CS.load_frozen()[name]
+    types = tuple(t.upper() for t in base.L.types)
+    checked = 0
+    for env, _, snaps in _played(name):
+        state = wm.observe(env)
+        L = base.L
+        B = {
+            k: np.nan_to_num(state.row[list(c)].to_numpy(float))[None]
+            for k, c in (
+                ("X0", L.x_cols),
+                ("shape0", ["depth_blue", "depth_red", "width_blue", "width_red"]),
+                ("front0", L.front_cols),
+                ("reach0", L.r_cols),
+            )
+        }
+        B["pts0"], cols = CS.start_points(margin_points(snaps[-1], types), 1)
+        model = frozen.make(base, "fit", cs, cols)
+        for intent in INTENTS:
+            with np.errstate(all="ignore"):
+                Y = L.team_view(model.rollout(B | {"U": plan_controls(intent, 4.0)[None]}))[0]
+            tr = wm.predict(state, intent, horizon=4.0).trajectory
+            scale = 10 * L.hp[L.types[0]]
+            np.testing.assert_allclose(tr["hp_blue"], Y[:, 0] * scale, rtol=1e-12)
+            np.testing.assert_allclose(tr["hp_red"], Y[:, 1] * scale, rtol=1e-12)
+            np.testing.assert_allclose(tr["units_blue"], Y[:, 2] * 10, rtol=1e-12)
+            np.testing.assert_allclose(tr["units_red"], Y[:, 3] * 10, rtol=1e-12)
+            np.testing.assert_array_equal(tr["distance"], Y[:, 4])
+            checked += 1
+    assert checked >= 25
+
+
 @pytest.mark.parametrize("name", list(CASES))
 def test_observed_state_is_the_recorded_table_to_the_end_of_the_battle(name):
     """Also after units (or a whole type) have died, although `observe` never sees the dead units."""
@@ -123,18 +193,24 @@ def test_observed_state_is_the_recorded_table_to_the_end_of_the_battle(name):
         table = typed_states(
             pd.concat(snaps[-1:]), tuple(t.upper() for t in L.types), max_reach=wm.pipeline.max_reach
         )
-        got = np.nan_to_num(wm.observe(env).row[cols].to_numpy(float))
+        state = wm.observe(env)
+        got = np.nan_to_num(state.row[cols].to_numpy(float))
         np.testing.assert_allclose(got, np.nan_to_num(table.loc[k, cols].to_numpy(float)), atol=1e-12)
+        points = margin_points(snaps[-1], tuple(t.upper() for t in L.types)).loc[k]
+        np.testing.assert_array_equal(state.points.to_numpy(float), points.to_numpy(float))
         deaths |= bool((~snaps[-1]["alive"]).any())
         checked += 1
     assert checked > 5 and deaths
 
 
+@pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("name", list(CASES))
-def test_compare_ranks_as_the_planner(name):
-    """compare(horizon=3, commit=2) scores the candidates exactly as `PipelinePlannerPolicy` does."""
-    wm = WorldModel.load(name)
+def test_compare_ranks_as_the_planner(name, kind):
+    """compare(horizon=3, commit=2) scores the candidates exactly as the planner policy of the same model does
+    (`CentreSpreadPlannerPolicy` for v2, `PipelinePlannerPolicy` for the closure model)."""
+    wm = WorldModel.load(name, model=kind)
     planner = wm.planner()
+    assert type(planner) is (CentreSpreadPlannerPolicy if kind == "v2" else PipelinePlannerPolicy)
     planner.reset(3)
     assert planner.withdraw_radius == wm.pipeline.withdraw_radius
     assert tuple("/".join(c) for c in CANDIDATES) == INTENTS
@@ -182,31 +258,38 @@ def test_predictions_start_at_the_state_and_behave():
 
 
 def test_stand_off_is_flagged():
-    """Two flat lines: the closing gate stops them just outside reach (a limit of the frozen model)."""
-    wm = WorldModel.load("marines")
+    """Two flat lines: the closing gate stops them just outside reach (a limit of the closure model; v2 closes
+    in and fights)."""
+    wm = WorldModel.load("marines", model="closure")
     flat, blocks = wm.state_from_units(MARINES), wm.state_from_units(BLOCKS)
     p = wm.predict(flat, "advance", 2.0)
     assert p.end["hp_red"] == pytest.approx(225) and "stand-off" in p.to_text()
     assert not wm.predict(blocks, "advance", 2.0).warnings
     assert wm.predict(blocks, "advance", 2.0).end["hp_red"] < 225
+    v2 = WorldModel.load("marines")
+    p = v2.predict(v2.state_from_units(MARINES), "advance", 2.0)
+    assert p.end["hp_red"] < 225 and not p.warnings
 
 
 # margin after withdraw 1 s + hold/focus 2 s, Red hp after 3 s of advance/nearest; needs no data/
 PINNED = {
-    "marauders": (-17.118515934515415, 113.66572740854787),
-    "marines": (6.675216497068703, 142.97535262529865),
-    "mixed": (5.801939554216062, 147.93714646236697),
+    ("marauders", "closure"): (-17.118515934515415, 113.66572740854787),
+    ("marines", "closure"): (6.675216497068703, 142.97535262529865),
+    ("mixed", "closure"): (5.801939554216062, 147.93714646236697),
+    ("marauders", "v2"): (-27.1905433466558, 124.29967485156557),
+    ("marines", "v2"): (-9.868490710094989, 156.85079124678188),
+    ("mixed", "v2"): (-11.421773136741706, 163.5679787787345),
 }
 
 
-@pytest.mark.parametrize("name", list(PINNED))
-def test_pinned_predictions(name):
-    wm = WorldModel.load(name)
+@pytest.mark.parametrize(("name", "kind"), list(PINNED))
+def test_pinned_predictions(name, kind):
+    wm = WorldModel.load(name, model=kind)
     t = "MARAUDER" if name == "marauders" else "MARINE"
     s = wm.state_from_units([u | {"unit_type": t} for u in BLOCKS])
     a = wm.predict(s, [("withdraw", 1.0), ("hold/focus", 2.0)]).margin
     b = wm.predict(s, "advance/nearest", 3.0).end["hp_red"]
-    assert (a, b) == pytest.approx(PINNED[name], rel=1e-9)
+    assert (a, b) == pytest.approx(PINNED[(name, kind)], rel=1e-9)
 
 
 def test_plans():
@@ -226,12 +309,26 @@ def test_plans():
 
 
 def test_horizon_warning_and_typical_error():
-    wm = WorldModel.load("marines")
+    wm = WorldModel.load("marines", model="closure")
     s = wm.state_from_units(BLOCKS)
     ok, far = wm.predict(s, "hold", 2.0), wm.predict(s, "hold", 6.0)
     assert not ok.warnings and "typical error" in ok.to_text()
     assert ok.typical_error["hp"] == pytest.approx(0.027464153113809658 * 450)
     assert "past the 2 s" in far.to_text() and far.typical_error is None
+
+
+def test_v2_horizon_warning_and_typical_error():
+    """v2: the blind test's health error (exp15, hp only), reliable while margin R² >= 0.3 there."""
+    reliable = {"marines": 2.0, "marauders": 4.0, "mixed": 4.0}
+    for name, h in reliable.items():
+        assert WorldModel.load(name).reliable_horizon == h
+    wm = WorldModel.load("marines")
+    s = wm.state_from_units(BLOCKS)
+    ok, far, past = wm.predict(s, "hold", 2.0), wm.predict(s, "hold", 6.0), wm.predict(s, "hold", 9.0)
+    assert not ok.warnings and "12 hp per side" in ok.to_text()
+    assert set(ok.typical_error) == {"hp"}
+    assert ok.typical_error["hp"] == pytest.approx(0.02740971120413719 * 450)
+    assert "past the 2 s" in far.to_text() and far.typical_error is not None and past.typical_error is None
 
 
 @pytest.mark.parametrize("bad", ["kite/nearest", "hold/weakest", "hold/focus/now", ("hold",) * 3, ""])

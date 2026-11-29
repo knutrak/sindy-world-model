@@ -2,16 +2,21 @@
 
     from sindy_wm.world_model import WorldModel
 
-    wm = WorldModel.load("marines")                 # or "marauders", "mixed"
+    wm = WorldModel.load("marines")                 # or "marauders", "mixed"; pipeline v2 by default
+    wm = WorldModel.load("marines", model="closure")  # the frozen pipeline with its share-in-reach closure
     state = wm.observe(env)                         # from a live SMAClite game, or
     state = wm.state_from_units(units)              # from any table of units (team, unit_type, x, y, hp)
     pred = wm.predict(state, "hold/focus", horizon=2.0)
     print(pred.to_text())                           # readable by a person or an LLM
     wm.compare(state)                               # every intent, best predicted margin first
 
-Everything that goes in or comes out is in game units: hp, number of units, map units, seconds. The
-equations and coefficients are those of the frozen pipeline (`models.pipeline`, docs/generalisation/06);
-this module only wraps them, and `tests/test_world_model.py` checks that the numbers are identical.
+Everything that goes in or comes out is in game units: hp, number of units, map units, seconds. Two models:
+
+- "v2" (default): pipeline v2, the centre and spread of the nearest-enemy margins as states
+  (`models.centre_spread`, docs/generalisation/32 and 33), on top of the army's frozen pipeline;
+- "closure": the frozen pipeline (`models.pipeline`, docs/generalisation/06).
+
+This module only wraps them, and `tests/test_world_model.py` checks that the numbers are identical.
 
 How far to trust it: `docs/world_model.md`.
 """
@@ -26,22 +31,31 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from sindy_wm.models.centre_spread import CentreSpreadPipeline, start_points
 from sindy_wm.models.intent_model import DT, SHAPE, control_vector
 from sindy_wm.models.pipeline import SIDES, Pipeline
 from sindy_wm.paths import PROJECT_ROOT
 from sindy_wm.states.geometry import REF_UNITS
+from sindy_wm.states.margins import margin_points
 from sindy_wm.states.typed import typed_states, unit_stats
 
-MODEL_DIR = PROJECT_ROOT / "configs" / "world_models"
+MODEL_DIR = PROJECT_ROOT / "configs" / "world_models"  # closure models; v2 models in MODEL_DIR / "v2"
+KINDS = ("v2", "closure")
 MOVEMENTS = ("advance", "hold", "withdraw")
 TARGETS = ("nearest", "focus")
 # withdraw ignores the target rule, so five intents are distinct (as in the planner experiments)
 INTENTS = ("advance/nearest", "advance/focus", "hold/nearest", "hold/focus", "withdraw/nearest")
 FORMAT = 1
-STAND_OFF = (
-    "the model predicts a stand-off (no damage, little movement); on training battles the real one fought on "
-    "in 10-35% of such cases"
-)
+STAND_OFF = {
+    "closure": (
+        "the model predicts a stand-off (no damage, little movement); on training battles the real one "
+        "fought on in 10-35% of such cases"
+    ),
+    "v2": (
+        "the model predicts a stand-off (no damage, little movement); how often the real battle fought on "
+        "was not measured for v2"
+    ),
+}
 _SPEC = ("withdraw", "alloc", "thr_health", "thr_distance", "max_reach", "movement_wd", "withdraw_radius")
 
 Intent = str | tuple[str, str]
@@ -118,6 +132,7 @@ class State:
     row: pd.Series  # `states.typed.typed_states` columns, in the model's internal scales
     types: tuple[str, ...]
     hp_per_unit: dict[str, float]
+    points: pd.Series | None = None  # `states.margins.margin_points` columns (front, centre, back), for v2
 
     def hp(self, side: str) -> float:
         return float(
@@ -206,40 +221,56 @@ class Prediction:
         lines.append(f"  change in hp margin (Blue - Red): {self.margin_gain:+.0f}")
         if self.typical_error:
             e = self.typical_error
-            lines.append(
-                f"  typical error at this horizon: {e['hp']:.0f} hp and {e['units']:.1f} units per side, "
-                f"{e['distance']:.1f} in distance"
-            )
+            if "units" in e:
+                lines.append(
+                    f"  typical error at this horizon: {e['hp']:.0f} hp and {e['units']:.1f} units per side, "
+                    f"{e['distance']:.1f} in distance"
+                )
+            else:
+                lines.append(f"  typical error at this horizon: {e['hp']:.0f} hp per side")
         lines += [f"  Warning: {w}" for w in self.warnings]
         return "\n".join(lines)
 
 
 class WorldModel:
-    """A frozen pipeline model with a small, unit-safe interface (see the module docstring)."""
+    """A frozen model with a small, unit-safe interface (see the module docstring).
 
-    def __init__(self, name: str, pipeline: Pipeline, info: dict):
+    `pipeline` is the army's frozen pipeline; with `centre_spread` (one army's v2 equations,
+    `models.centre_spread`) its reach comes from the centre and spread of the margins (kind "v2"), without it
+    from the share-in-reach closure (kind "closure")."""
+
+    def __init__(self, name: str, pipeline: Pipeline, info: dict, centre_spread: dict | None = None):
         self.name, self.pipeline, self.info = name, pipeline, info
+        self.centre_spread = centre_spread
+        self.kind = "closure" if centre_spread is None else "v2"
         self.types = pipeline.L.types
         self.hp_per_unit = {t: float(v) for t, v in pipeline.L.hp.items()}
+        self._v2 = None  # the v2 rollout model, made on first use
 
     def __repr__(self) -> str:
-        return f"WorldModel({self.name!r}, types={self.types}, reliable to {self.reliable_horizon:g} s)"
+        return (
+            f"WorldModel({self.name!r}, {self.kind}, types={self.types}, "
+            f"reliable to {self.reliable_horizon:g} s)"
+        )
 
     # ---- files ----
     @staticmethod
-    def available() -> list[str]:
-        return sorted(p.stem for p in MODEL_DIR.glob("*.json"))
+    def available(model: str = "v2") -> list[str]:
+        """Names of the models of kind `model` ("v2" or "closure") in configs/world_models/."""
+        return sorted(p.stem for p in _model_dir(model).glob("*.json"))
 
     @classmethod
-    def load(cls, name: str | Path) -> WorldModel:
-        """A model in configs/world_models/ by name, or any file written by `save`."""
-        path = Path(name) if str(name).endswith(".json") else MODEL_DIR / f"{name}.json"
+    def load(cls, name: str | Path, model: str = "v2") -> WorldModel:
+        """A model in configs/world_models/ by name and kind ("v2", the default, or "closure"), or any file
+        written by `save` (its kind is in the file)."""
+        path = Path(name) if str(name).endswith(".json") else _model_dir(model) / f"{name}.json"
         if not path.exists():
-            raise FileNotFoundError(f"no world model {name!r}; available: {cls.available()}")
+            raise FileNotFoundError(f"no {model} world model {name!r}; available: {cls.available(model)}")
         d = json.loads(path.read_text())
         if d["format"] != FORMAT:
             raise ValueError(f"{path} has format {d['format']}, expected {FORMAT}")
-        return cls(d["name"], _pipeline_from_dict(d["model"]), d["info"])
+        cs = _cs_from_dict(d["centre_spread"]) if "centre_spread" in d else None
+        return cls(d["name"], _pipeline_from_dict(d["model"]), d["info"], cs)
 
     def save(self, path: str | Path) -> None:
         d = {
@@ -249,6 +280,9 @@ class WorldModel:
             "equations": self.equations().splitlines(),
             "model": _pipeline_to_dict(self.pipeline),
         }
+        if self.centre_spread is not None:
+            d["kind"] = "v2"
+            d["centre_spread"] = _cs_to_dict(self.centre_spread)
         Path(path).write_text(json.dumps(d, indent=1) + "\n")
 
     # ---- states ----
@@ -297,7 +331,7 @@ class WorldModel:
         u = u.assign(step=0, alive=True, target_team=None, target_id=-1, target_in_range=False)
         types = tuple(t.upper() for t in self.types)
         row = typed_states(u, types, max_reach=self.pipeline.max_reach).iloc[0]
-        return State(row, self.types, self.hp_per_unit)
+        return State(row, self.types, self.hp_per_unit, margin_points(u, types).iloc[0])
 
     def observe(self, env) -> State:
         """A state from a live SMAClite environment."""
@@ -358,8 +392,17 @@ class WorldModel:
             "reach0": rep(L.r_cols),
             "U": U,
         }
-        with np.errstate(invalid="ignore", divide="ignore"):
-            X = self.pipeline.rollout(B)
+        if self.kind == "v2":
+            if state.points is None:
+                raise ValueError("v2 needs margin points: make the state with observe or state_from_units")
+            B["pts0"], cols = start_points(state.points.to_frame().T, n)
+            if self._v2 is None or self._v2.cols != cols:
+                self._v2 = CentreSpreadPipeline.make(self.pipeline, "fit", self.centre_spread, cols)
+            model = self._v2
+        else:
+            model = self.pipeline
+        with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+            X = model.rollout(B)
         horizon = U.shape[1] * DT
         error, warnings = self.typical_error(horizon), []
         if horizon > self.reliable_horizon + 1e-9:
@@ -369,7 +412,7 @@ class WorldModel:
         out = []
         for p, u, x in zip(plans, U, X, strict=True):
             tr = self._trajectory(x)
-            w = [*warnings, STAND_OFF] if not u[:, 2].any() and _stand_off(tr) else warnings
+            w = [*warnings, STAND_OFF[self.kind]] if not u[:, 2].any() and _stand_off(tr) else warnings
             out.append(Prediction(plan_text(p), tr, error, tuple(w)))
         return out
 
@@ -387,12 +430,13 @@ class WorldModel:
 
     def typical_error(self, horizon: float) -> dict | None:
         """Mean absolute error per side on held-out battles, interpolated between the tested horizons
-        (0 s counts as no error); None past the longest."""
+        (0 s counts as no error); None past the longest. Keys: those the held-out run recorded (hp, units,
+        distance for the closure models; hp only for v2)."""
         e = self.info["held_out_error"]
         hs = [0.0, *(float(h) for h in e["horizon_s"])]
         if horizon > hs[-1]:
             return None
-        return {k: float(np.interp(horizon, hs, [0.0, *e[k]])) for k in ("hp", "units", "distance")}
+        return {k: float(np.interp(horizon, hs, [0.0, *e[k]])) for k in ("hp", "units", "distance") if k in e}
 
     def compare(
         self,
@@ -437,12 +481,14 @@ class WorldModel:
         return df
 
     def planner(self, **kwargs):
-        """A Blue policy that plans with this model (`envs.planner.PipelinePlannerPolicy`)."""
-        from sindy_wm.envs.planner import PipelinePlannerPolicy
+        """A Blue policy that plans with this model (`envs.planner.CentreSpreadPlannerPolicy` for v2,
+        `PipelinePlannerPolicy` for the closure model)."""
+        from sindy_wm.envs.planner import CentreSpreadPlannerPolicy, PipelinePlannerPolicy
 
-        return PipelinePlannerPolicy(
-            self.pipeline, **{"withdraw_radius": self.pipeline.withdraw_radius} | kwargs
-        )
+        kw = {"withdraw_radius": self.pipeline.withdraw_radius} | kwargs
+        if self.kind == "v2":
+            return CentreSpreadPlannerPolicy(self.pipeline, self.centre_spread, **kw)
+        return PipelinePlannerPolicy(self.pipeline, **kw)
 
     def equations(self) -> str:
         """The model as readable lines, in its internal scales (docs/generalisation/06)."""
@@ -455,10 +501,25 @@ class WorldModel:
             lines.append(f"(ln A_{side[s]}^{t})' = ({p:.3f}{f}) · (ln H_{side[s]}^{t})'")
         d = " ".join(f"{c:+.3f}·{n}" for n, c in zip(m.dist_names, m.dist_coef, strict=True) if c)
         lines.append(f"d' = {d}")
+        if self.centre_spread is not None:
+            cs = self.centre_spread
+            lines.append(f"reach from the centre c and spread s of the margins (walking: {cs['walk']})")
+            for (s, t), eqs in cs["eqs"].items():
+                lines.append(f"alpha_{side[s]}^{t} = {cs['alpha'][(s, t)]:.3f}")
+                for q in ("c", "s"):
+                    names, coef, _ = eqs[q]
+                    terms = " ".join(f"{v:+.3f}·{n}" for n, v in zip(names, coef, strict=True) if v)
+                    lines.append(f"{q}_{side[s]}^{t}' = {terms}")
         return "\n".join(lines)
 
 
 # ------------------------------------------------------------------------------------------- files
+def _model_dir(model: str) -> Path:
+    if model not in KINDS:
+        raise ValueError(f"model must be one of {KINDS}, got {model!r}")
+    return MODEL_DIR / "v2" if model == "v2" else MODEL_DIR
+
+
 def _key(k: tuple[str, str]) -> str:
     return ":".join(k)
 
@@ -503,3 +564,33 @@ def _pipeline_from_dict(d: dict) -> Pipeline:
         "share_red": np.array(t["share_red"]),
     }
     return m
+
+
+def _cs_to_dict(cs: dict) -> dict:
+    """One army's v2 model (`models.centre_spread.fit`) as JSON. Floats survive the round trip exactly."""
+    return {
+        "walk": cs["walk"],
+        "alpha": {_key(k): float(v) for k, v in cs["alpha"].items()},
+        "gates": {
+            _key(k): {u: [float(x) for x in g] for u, g in gs.items()} for k, gs in cs["gates"].items()
+        },
+        "eqs": {
+            _key(k): {
+                q: {"names": list(names), "coef": [float(v) for v in coef], "r2": float(r2)}
+                for q, (names, coef, r2) in e.items()
+            }
+            for k, e in cs["eqs"].items()
+        },
+    }
+
+
+def _cs_from_dict(d: dict) -> dict:
+    return {
+        "alpha": _unkey(d["alpha"]),
+        "gates": {k: {u: tuple(g) for u, g in gs.items()} for k, gs in _unkey(d["gates"]).items()},
+        "eqs": {
+            k: {q: (v["names"], np.array(v["coef"]), v["r2"]) for q, v in e.items()}
+            for k, e in _unkey(d["eqs"]).items()
+        },
+        "walk": d["walk"],
+    }
