@@ -1,6 +1,6 @@
 # Shield recovery of stalkers (val, 27 Nov)
 
-Script: `experiments/checks/shield_regen.py`. Recovered shield as a share of all damage dealt to stalkers (shield + hp lost), split by whether the unit had been hit before.
+Script: `experiments/checks/shield_recovery.py`. Recovered shield as a share of all damage dealt to stalkers (shield + hp lost), split by whether the unit had been hit before.
 
 | data | battles | start shield / max (median) | recovered before first hit | recovered after a hit |
 |---|---|---|---|---|
