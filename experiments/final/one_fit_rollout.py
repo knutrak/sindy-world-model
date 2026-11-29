@@ -7,11 +7,13 @@ From every 8th step where both sides are alive, health, alive, centre and spread
 forward together (Euler, 0.125 s) for 8 s, with both sides' real intents from the data. Units in reach: A times the
 share read off the centre and spread (front c - s/2, back c + s/2, `centre_spread.interp_share`). Target choice:
 each attacker splits its fire over the enemy types by their units in reach (by units alive if none is in reach), no
-fitted numbers. Team contact K = min(1, units in reach). No start offset on the reach.
+fitted numbers. A withdrawing side does not fire (in the game a withdrawing unit walks away instead of shooting while
+an enemy is within the withdraw radius; measured, it deals about 1 % of the fire): the attackers' fire is multiplied
+by 1 - their withdraw share. Team contact K = min(1, units in reach). No start offset on the reach.
 
 Variants: the one fit with the physical, challenger and generic libraries; per-army fits of the physical library
 (same code, train rows of the army only); the one fit's physical library with the measured centre and spread
-(oracle); persistence. Scores per army: side health error (share of the side's full health at the battle start),
+(oracle); the one fit's physical library without the withdraw factor on the fire (as before 29 Nov); persistence. Scores per army: side health error (share of the side's full health at the battle start),
 margin R² (change of Blue's minus Red's health share), and contact arrival (starts with neither side in contact:
 predicted minus true time of the first contact).
 """
@@ -104,7 +106,7 @@ def rate(model, eq, X, block):
 
 
 # ------------------------------------------------------------------ rollout
-def rollout(model, block, S, types, starts, oracle=False):
+def rollout(model, block, S, types, starts, oracle=False, wd_fire=False):
     keys = [(s, t) for s in U.SIDES for t in types]
     last = S["last"][starts]
     N = len(starts)
@@ -178,7 +180,11 @@ def rollout(model, block, S, types, starts, oracle=False):
                 D_own=D[k],
                 D_side=Dside[s],
                 D_opp=Dside[o],
-                fire=sum(U.dps(a, t) * R[(o, a)] for a in types) * sigma[k] / hp,
+                # a withdrawing side walks away instead of shooting (wd_fire: the old rollout, it fires)
+                fire=sum(U.dps(a, t) * R[(o, a)] for a in types)
+                * sigma[k]
+                / hp
+                * (1.0 if wd_fire else 1 - S[f"U_{o}"][idx][:, 2]),
                 fire_alive=sum(U.dps(a, t) * A[(o, a)] for a in types) * own_share / hp,
                 H_rate=np.zeros(N),
                 K_own=K[s],
@@ -258,6 +264,39 @@ def score(S, types, starts, out, Kpred=None):
     return res, arr
 
 
+def per_start(S, types, starts, out):
+    """Per start and horizon: the side health error (mean over sides) and the true and predicted margin change,
+    for the bootstrap by battle (experiments/final/bootstrap.py)."""
+    full = {s: np.maximum(S[f"full_{s}"][starts], 1e-9) for s in U.SIDES}
+    keys = [(s, t) for s in U.SIDES for t in types]
+    true0 = {
+        s: hp_share(S, {k: S[f"H_{k[0]}_{k[1]}"][starts] for k in keys}, s, types) / full[s] for s in U.SIDES
+    }
+    pred0 = {s: hp_share(S, out[0], s, types) / full[s] for s in U.SIDES}
+    parts = []
+    for h in HORIZONS:
+        kk = round(h / DT)
+        ok = starts + kk <= S["last"][starts]
+        idx = np.minimum(starts + kk, S["last"][starts])
+        tr = {
+            s: hp_share(S, {k: S[f"H_{k[0]}_{k[1]}"][idx] for k in keys}, s, types) / full[s] for s in U.SIDES
+        }
+        pr = {s: hp_share(S, out[kk], s, types) / full[s] for s in U.SIDES}
+        parts.append(
+            pd.DataFrame(
+                {
+                    "ep": S["ep"][starts],
+                    "start": starts,
+                    "h": h,
+                    "err": (np.abs(pr["blue"] - tr["blue"]) + np.abs(pr["red"] - tr["red"])) / 2,
+                    "real": (tr["blue"] - tr["red"]) - (true0["blue"] - true0["red"]),
+                    "pred": (pr["blue"] - pr["red"]) - (pred0["blue"] - pred0["red"]),
+                }
+            )[ok]
+        )
+    return pd.concat(parts, ignore_index=True)
+
+
 def persistence(S, types, starts):
     keys = [(s, t) for s in U.SIDES for t in types]
     H = {k: S[f"H_{k[0]}_{k[1]}"][starts] for k in keys}
@@ -271,7 +310,7 @@ def main():
     one = json.load(open(OUT / "fit_rates.json"))
     models = {b: {eq: one[f"{eq}|{b}"] for eq in U.EQUATIONS} for b in U.BLOCKS}
     Xtr, Ytr = load_rows("train")
-    rows, arrival = [], []
+    rows, arrival, starts_out = [], [], []
     for army, types in ARMIES.items():
         S = series(army)
         both = (sum(S[f"A_blue_{t}"] for t in types) > 0) & (sum(S[f"A_red_{t}"] for t in types) > 0)
@@ -281,14 +320,18 @@ def main():
         per_army = fit_block(Xtr.take(w), Ytr[w].reset_index(drop=True))
         variants = {
             "one fit, physical": (models["physical"], "physical", False),
+            "one fit, physical, withdrawing side fires (old)": (models["physical"], "physical", False, True),
             "one fit, challenger": (models["challenger"], "challenger", False),
             "one fit, generic": (models["generic"], "generic", False),
             "per-army fit, physical": (per_army, "physical", False),
             "one fit, physical, measured c and s (oracle)": (models["physical"], "physical", True),
         }
-        for name, (mod, block, orc) in variants.items():
-            out, Kp, blown = rollout(mod, block, S, types, starts, oracle=orc)
+        for name, (mod, block, orc, *old) in variants.items():
+            out, Kp, blown = rollout(mod, block, S, types, starts, oracle=orc, wd_fire=bool(old))
             res, arr = score(S, types, starts, out, None if orc else Kp)
+            ps = per_start(S, types, starts, out)
+            ps["army"], ps["model"] = army, name
+            starts_out.append(ps)
             for h, (err, r2m, n) in res.items():
                 rows.append(
                     {
@@ -313,7 +356,11 @@ def main():
                     }
                 )
             print(f"  {army}: {name} done", flush=True)
-        res, _ = score(S, types, starts, persistence(S, types, starts))
+        pers = persistence(S, types, starts)
+        res, _ = score(S, types, starts, pers)
+        ps = per_start(S, types, starts, pers)
+        ps["army"], ps["model"] = army, "persistence"
+        starts_out.append(ps)
         for h, (err, r2m, n) in res.items():
             rows.append(
                 {
@@ -345,6 +392,7 @@ def main():
     text = "\n".join(lines)
     print(text)
     df.to_csv(OUT / "rollout_val.csv", index=False)
+    pd.concat(starts_out, ignore_index=True).to_parquet(OUT / "rollout_val_starts.parquet")
     if args.out:
         Path(args.out).write_text(text + "\n")
 
