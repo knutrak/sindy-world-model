@@ -335,8 +335,11 @@ class IntentSchedule(Policy):
 
 
 class RedIntentSchedule(IntentSchedule):
-    """Red's random intents for the final dataset (docs/final/00_protocol.md): an `IntentSchedule` that seldom
-    withdraws at the same time as Blue.
+    """An `IntentSchedule` for Red that seldom withdraws at the same time as Blue.
+
+    Not used for the final dataset (amendment 1 of docs/final/00_protocol.md): only Red redraws, so Red
+    withdraws less than Blue and the data leans towards Red (mixed armies: Blue wins 0.471 against 0.499
+    with independent schedules), while no battle reached the time limit without it.
 
     Both sides withdrawing means no fight until the time limit. When, at a step, Blue's current movement is
     withdraw and Red's is too, Red keeps it with probability `keep_both_withdraw`; otherwise Red's movement

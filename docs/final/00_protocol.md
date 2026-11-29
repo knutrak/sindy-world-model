@@ -144,3 +144,14 @@ scope before the deadline.
 | 7-14 Dec | development on train and val |
 | about 15 Dec | final model chosen, test evaluated |
 | 15-25 Dec | chapters 5 and 6 |
+
+## Amendment 1 (29 Nov 2026, after the pilot and before the full collection)
+
+The rule that Red redraws when both sides would withdraw (`RedIntentSchedule`) is dropped. Red now uses the same
+`IntentSchedule` as Blue, drawn independently from its own random stream (seed + 1 000 000 007). Reason: only Red
+redraws, so Red withdrew less and attacked more than Blue, and the data leaned towards Red. On 2,000 mixed battles
+(scratch, smoke-test seeds): with the rule Blue won 0.471 [0.449, 0.493] and Red advanced faster near contact (0.53
+against 0.47 map units/s); with independent schedules Blue won 0.499 [0.476, 0.520] with equal speeds. No battle
+reached the 90 s limit in either case (6,004 battles), so the rule was not needed. The pilot collected with the rule
+(commit 9f8d6a0) is moved to `data/raw/exp17_final_pilot_rule/` and the pilot is collected again; nothing else
+changes.

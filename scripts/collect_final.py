@@ -16,7 +16,7 @@ import argparse
 from multiprocessing import Pool
 
 from sindy_wm.envs.episode_sampling import CloseBattleSampler, MixedBattleSampler, TripleMixSampler
-from sindy_wm.envs.intents import IntentSchedule, RedIntentSchedule
+from sindy_wm.envs.intents import IntentSchedule
 from sindy_wm.envs.mirror import MirrorRed
 from sindy_wm.io.collect import collect
 from sindy_wm.paths import RAW_DIR
@@ -60,7 +60,8 @@ def one(job):
     army, split, name, first, n, red = job
     scenario, sampler, wr = TYPES[army]
     blue = IntentSchedule(withdraw_radius=wr)
-    red_policy = MirrorRed(RedIntentSchedule(blue, withdraw_radius=wr)) if red else None
+    # Red draws its own intents independently, from the same schedule as Blue (amendment 1 of the protocol)
+    red_policy = MirrorRed(IntentSchedule(withdraw_radius=wr)) if red else None
     collect(
         dataset_dir=RAW / army / name,
         policy=blue,
