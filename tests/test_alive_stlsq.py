@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from sindy_wm.models.intent_model import add_controls
-from sindy_wm.models.pipeline import Pipeline, alive_library, prepare, signed_stlsq
+from sindy_wm.models.pipeline import ALIVE_SIGNS, LIT_TERMS, Pipeline, alive_library, prepare, signed_stlsq
 from sindy_wm.paths import DATA_DIR
 
 TRAIN = DATA_DIR / "processed" / "exp06_intents_typed" / "train.parquet"
@@ -30,6 +30,20 @@ def test_alive_library_law_is_the_frozen_form():
     assert np.allclose(F["law"], [-0.25, 0.0])  # A H'/H, zero where health is zero
     assert set(F) == {"law", "law*focus", "A_opp", "R_opp", "A_own", "1"}
     assert "law*focus" not in alive_library(rate, A, H, np.zeros(2), A, A, "blue")
+
+
+def test_literature_terms():
+    """Lanchester's linear law and Helmbold's W = 1/2 (docs/generalisation/40); the old library unchanged."""
+    A, H, rate = np.array([0.5, 0.8]), np.array([0.4, 0.6]), np.array([-0.2, -0.1])
+    Ao, Ro = np.array([0.6, 0.2]), np.array([0.3, 0.0])
+    old = alive_library(rate, A, H, np.zeros(2), Ao, Ro, "blue")
+    F = alive_library(rate, A, H, np.zeros(2), Ao, Ro, "blue", literature=True)
+    assert set(F) == set(old) | set(LIT_TERMS)
+    for k in old:
+        np.testing.assert_array_equal(F[k], old[k])
+    np.testing.assert_allclose(F["A_own*A_opp"], A * Ao)
+    np.testing.assert_allclose(F["sqrt(A_own*R_opp)"], [np.sqrt(0.15), 0.0])
+    assert all(ALIVE_SIGNS[k] == -1 for k in LIT_TERMS)
 
 
 def test_unknown_alive_option_is_refused():

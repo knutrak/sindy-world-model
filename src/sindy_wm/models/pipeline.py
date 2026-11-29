@@ -415,9 +415,13 @@ def two_level_stlsq(theta, y, groups, threshold: float, base, always=()) -> np.n
 # ---- alive selected by STLSQ (docs/generalisation/24-25): option alive="stlsq" ----
 THR_ALIVE = 0.15
 ALIVE_SIGNS = {"law": 1, "law*focus": 1, "A_opp": -1, "R_opp": -1, "A_own": -1, "1": -1}
+# classical attrition laws in unit numbers (docs/generalisation/40): Lanchester's linear law, Helmbold W = 1/2
+LIT_TERMS = ("A_own*A_opp", "A_own*R_opp", "sqrt(A_own*A_opp)", "sqrt(A_own*R_opp)")
+ALIVE_SIGNS |= dict.fromkeys(LIT_TERMS, -1)
+ALIVE_OPTIONS = ("law", "stlsq", "stlsq_lit", "stlsq_count")
 
 
-def alive_library(rate, A, H, focus, A_opp, R_opp, side: str) -> dict:
+def alive_library(rate, A, H, focus, A_opp, R_opp, side: str, literature: bool = False) -> dict:
     """Candidates for the rate of units alive of one side and type (table scales). `rate` is the health rate
     of the type (the model's in rollouts, the fitted health equation's on measured states when fitting).
 
@@ -427,11 +431,20 @@ def alive_library(rate, A, H, focus, A_opp, R_opp, side: str) -> dict:
         R_opp      enemy units in reach, split by the fire share    (losses scale with enemy firing)
         A_own      own units alive                                   (exponential losses)
         1          a constant                                        (linear losses)
+
+    With `literature` (docs/generalisation/40) also Lanchester's linear law and Helmbold's law with W = 1/2:
+
+        A_own*A_opp, A_own*R_opp              own units x enemy units (alive / in reach)
+        sqrt(A_own*A_opp), sqrt(A_own*R_opp)  their square roots
     """
     law = np.divide(rate * A, H, out=np.zeros_like(A), where=H > 1e-9)
     F = {"law": law, "A_opp": A_opp, "R_opp": R_opp, "A_own": A, "1": np.ones_like(A)}
     if side == "red":
         F["law*focus"] = law * focus
+    if literature:
+        F["A_own*A_opp"], F["A_own*R_opp"] = A * A_opp, A * R_opp
+        F["sqrt(A_own*A_opp)"] = np.sqrt(np.maximum(A * A_opp, 0))
+        F["sqrt(A_own*R_opp)"] = np.sqrt(np.maximum(A * R_opp, 0))
     return F
 
 
@@ -497,8 +510,10 @@ class Pipeline:
         alive: "law" (frozen): A' = p A H'/H (+ focus term for Red) by least squares. "stlsq": the alive
         equation selected by STLSQ (threshold 0.15, sign rule) from `alive_library`, which offers the law next
         to losses proportional to enemy alive, enemy in reach, own alive and a constant
-        (docs/generalisation/25). `p` is fitted either way and reported."""
-        if alive not in ("law", "stlsq"):
+        (docs/generalisation/25). "stlsq_lit": the same library plus Lanchester's linear law and Helmbold's
+        law (`LIT_TERMS`); "stlsq_count": that library without the law terms (docs/generalisation/40). `p` is
+        fitted either way and reported."""
+        if alive not in ALIVE_OPTIONS:
             raise ValueError(alive)
         self.alive = alive
         if movement_wd not in ("gates", "rule") or (movement_wd == "rule" and withdraw_radius is None):
@@ -567,7 +582,9 @@ class Pipeline:
         tt = self.L.types
         check_rows(rows, self.L)
         self.share, self.share_r2, self.alloc_b, self.coef, self.p = {}, {}, {}, {}, {}
-        self.alive_eq = {}  # filled only with alive="stlsq"
+        self.alive_eq = {}  # filled only with alive="stlsq*"
+        self.alive_r2 = {}  # train R² of the selected alive equation
+        self.law_r2 = {}  # train R² of the law (p, focus term)
         n_opp = {s: 10 * sum(rows[f"alive_{OTHER[s]}_{t}"] for t in tt) for s in SIDES}
         for s in SIDES:
             o = OTHER[s]
@@ -624,7 +641,8 @@ class Pipeline:
                 X = np.column_stack([x, x * rows["focus"].to_numpy()]) if s == "red" else x[:, None]
                 pc, *_ = np.linalg.lstsq(X[ok], rows[f"d_alive_{s}_{t}"].to_numpy()[ok], rcond=None)
                 self.p[(s, t)] = (float(pc[0]), float(pc[1]) if s == "red" else 0.0)
-                if getattr(self, "alive", "law") == "stlsq":
+                self.law_r2[(s, t)] = r2(rows[f"d_alive_{s}_{t}"].to_numpy()[ok], X[ok] @ pc)
+                if getattr(self, "alive", "law") != "law":
                     R_rule = {a: R_o[a] * (1 - wd) if o == "blue" else R_o[a] for a in tt}
                     F = alive_library(
                         theta @ c,
@@ -634,13 +652,14 @@ class Pipeline:
                         sum(A_o[a] * sig[(a, t)] for a in tt),
                         sum(R_rule[a] * sig[(a, t)] for a in tt),
                         s,
+                        literature=self.alive != "stlsq",
                     )
-                    names = list(F)
+                    names = [k for k in F if self.alive != "stlsq_count" or not k.startswith("law")]
                     th = np.column_stack([F[k][ok] for k in names])
-                    ca, dropped = signed_stlsq(
-                        th, rows[f"d_alive_{s}_{t}"].to_numpy()[ok], names, THR_ALIVE, ALIVE_SIGNS
-                    )
+                    ya = rows[f"d_alive_{s}_{t}"].to_numpy()[ok]
+                    ca, dropped = signed_stlsq(th, ya, names, THR_ALIVE, ALIVE_SIGNS)
                     self.alive_eq[(s, t)] = (names, ca, dropped)
+                    self.alive_r2[(s, t)] = r2(ya, th @ ca)
         # distance: A's movement library with the team's measured reach
         T = team_rows(rows, self.L)
         self.P_team = {
@@ -847,6 +866,7 @@ class Pipeline:
                             sum(A_o[a] * sig[(a, t)] for a in tt),
                             sum(Rr[a] * sig[(a, t)] for a in tt),
                             s,
+                            literature=getattr(self, "alive", "stlsq") != "stlsq",
                         )
                         da = np.minimum(sum(ci * Fa[k] for k, ci in zip(names, ca, strict=True) if ci), 0)
                         a1 = np.clip(A[(s, t)] + DT * da, 0, A[(s, t)])
