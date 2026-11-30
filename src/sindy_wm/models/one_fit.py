@@ -56,7 +56,7 @@ class OneFit:
         L = U.library(eq, X, self.block)
         return sum(c * L[q] for q, c in zip(m["names"], m["coef"], strict=True) if c) + np.zeros(len(X.H))
 
-    def simulate(self, H0, A0, c0, s0, U_in, focus, steps, oracle=None, wd_fire=False):
+    def simulate(self, H0, A0, c0, s0, U_in, focus, steps, oracle=None, wd_fire=False, contact_at="reach"):
         """Roll forward `steps` steps of DT from N start states.
 
         H0, A0, c0, s0: {(side, type): (N,)}; c0 NaN (no enemy) is read as far apart (20), s0 NaN as 0.
@@ -64,6 +64,10 @@ class OneFit:
         oracle: optional {"c": {k: (steps, N)}, "s": ...}, the measured centre and spread replacing the
             predicted ones at every step.
         wd_fire: True gives the old rollout, in which a withdrawing side fires as if it held.
+        contact_at: "reach" (default): team contact K from the units in reach; "order": K from the units that
+            can be ordered to attack, margin < MAX_REACH - rho (the contact of hold, 6 map units centre to
+            centre; differs from the reach only for marines). Fire always uses the units in reach.
+        The predicted centres are kept in `self.last_c` ({j: {k: (N,)}}, j = 0..steps).
         Returns (H: {j: {k: (N,)}} for j = 0..steps, contact predicted (steps, N), blown (N,)).
         """
         types = self.types
@@ -76,6 +80,7 @@ class OneFit:
         sp = {k: np.nan_to_num(np.asarray(s0[k], float)) for k in keys}
         Aprev = {k: A[k].copy() for k in keys}
         out = {0: {k: H[k].copy() for k in keys}}
+        self.last_c = {0: {k: c[k].copy() for k in keys}}
         Kpred = np.zeros((steps, N), bool)
         blown = np.zeros(N, bool)
         for j in range(steps):
@@ -89,7 +94,19 @@ class OneFit:
                 for k in keys
             }
             Rtot = {s: sum(R[(s, t)] for t in types) for s in U.SIDES}
-            K = {s: np.minimum(1.0, 10 * Rtot[s]) for s in U.SIDES}
+            if contact_at == "order":
+                Rord = {}
+                for k in keys:
+                    o = U.OPP[k[0]]
+                    wA = np.maximum(Atot[o], 1e-9)
+                    m = U.MAX_REACH - sum(A[(o, b)] / wA * U.reach(k[1], b) for b in types)
+                    f_, b_ = c[k] - U.ALPHA * sp[k], c[k] + (1 - U.ALPHA) * sp[k]
+                    Rord[k] = A[k] * interp_share(f_ - m, c[k] - m, b_ - m, 10 * A[k])
+                K = {s: np.minimum(1.0, 10 * sum(Rord[(s, t)] for t in types)) for s in U.SIDES}
+            elif contact_at == "reach":
+                K = {s: np.minimum(1.0, 10 * Rtot[s]) for s in U.SIDES}
+            else:
+                raise ValueError(f"contact_at must be 'reach' or 'order', got {contact_at!r}")
             Kpred[j] = (K["blue"] >= 0.5) | (K["red"] >= 0.5)
             sigma = {}
             for s in U.SIDES:  # share of the enemy's fire on each own type
@@ -168,6 +185,7 @@ class OneFit:
             for k in keys:
                 H[k], A[k], c[k], sp[k] = new[k]
             out[j + 1] = {k: H[k].copy() for k in keys}
+            self.last_c[j + 1] = {k: c[k].copy() for k in keys}
         return out, Kpred, blown
 
     def hp(self, H, side):
