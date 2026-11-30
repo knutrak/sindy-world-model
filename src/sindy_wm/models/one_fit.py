@@ -37,7 +37,7 @@ def intent_inputs(movement: str, target: str) -> tuple[np.ndarray, float]:
 class OneFit:
     """Fitted rates {equation: {"names", "coef"}} of one library block, for a battle of `types`.
 
-    r_wd: withdraw radius per side (the intents' `withdraw_radius`).
+    r_wd: withdraw radius per side (the intents' `withdraw_radius`): a number, or one per start in `simulate`.
     """
 
     model: dict
@@ -150,8 +150,8 @@ class OneFit:
                     l_own=np.full(N, U.spacing(t)),
                     l_opp=sum(share_o[b] * U.spacing(b) for b in types),
                     rho=sum(share_o[b] * U.reach(t, b) for b in types),
-                    r_wd=np.full(N, float(self.r_wd[s])),
-                    r_wd_opp=np.full(N, float(self.r_wd[o])),
+                    r_wd=np.broadcast_to(np.asarray(self.r_wd[s], float), (N,)).copy(),
+                    r_wd_opp=np.broadcast_to(np.asarray(self.r_wd[o], float), (N,)).copy(),
                     D_own=D[k],
                     D_side=Dside[s],
                     D_opp=Dside[o],

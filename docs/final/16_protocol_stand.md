@@ -46,3 +46,16 @@ Data: `data/raw/exp21_stand/<army>/<split>[_<shard>]`, script `scripts/collect_s
   checked once, with the same scores as the exp17 test. If it does not, the exp21 test is not used.
 - The fit follows the one fit (physical, challenger and generic blocks; same thresholds and sign rule), with stand in
   hold's column. Physics for the hold terms is then 0 (a standing side never walks).
+
+## Amendment 1 (30 Nov, before any exp21 battle was kept)
+
+The first exp21 run (radius = largest reach + 1.25) was stopped after about 15 minutes, with no split finished, and
+its partial data deleted: in the paired exp18 test that margin made the centre rate clearly harder to predict
+(val R² 0.354 -> 0.270). The radius rule is now chosen by a short paired test under stand (exp22,
+`scripts/collect_radius_rule.py`, `experiments/final/radius_rule.py`, docs/final/17_radius_rule.md) between
+  fixed    largest reach + 2.5 for every army, and
+  random   largest reach + U[1, 3] per battle and side (as exp19),
+with exp20 (stand, exp17's radii) as reference. Decision rule, fixed before the exp22 data exist: the rule with the
+lower 8 s rollout centre error on val, averaged over the five armies, then the lower health error; if fixed and
+random are within 3 % on the centre error, random, because it also supports a planner that varies the radius.
+exp21 is then collected with the chosen rule; everything else in this protocol stands.
