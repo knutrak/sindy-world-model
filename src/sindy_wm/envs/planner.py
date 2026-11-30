@@ -611,3 +611,149 @@ class CentreSpreadPlannerPolicy(PipelinePlannerPolicy):
             Y = model.L.team_view(model.rollout(B))
         self._Y = Y
         return Y[:, -1, 0] - Y[:, -1, 1]
+
+
+# Red's six intents with the schedule's probabilities (IntentSchedule: movement 0.5 / 0.3 / 0.2, target 50/50)
+RED_INTENTS = tuple((m, t) for m in ("advance", "hold", "withdraw") for t in ("nearest", "focus"))
+RED_WEIGHTS = np.array([w / 2 for w in (0.5, 0.3, 0.2) for _ in range(2)])
+
+
+class OneFitPlannerPolicy(Policy):
+    """Chooses Blue's intent with the one fit (`models.one_fit.OneFit`) as the world model.
+
+    Every `replan_seconds` it reads health, alive, centre and spread of every (side, type) from the live game
+    (`states.typed.typed_states`, `states.margins.margin_points`), rolls the one fit forward per candidate
+    (the candidate for `commit_seconds`, then advance/nearest to `horizon_seconds`) and plays the candidate
+    with the best predicted health margin (Blue minus Red, hp) at the horizon.
+
+    Red's intent over the horizon (the model needs it as an input), `red`:
+        "keep"     Red keeps its current intent (`red_intent()`; advance/nearest when unknown)
+        "advance"  Red advances on the nearest enemy (the stand-in for the game's scripted Red)
+        "average"  the margin averaged over Red's six intents, weighted as Red's schedule draws them
+        "worst"    the margin against Red's best reply (the minimum over Red's six intents)
+    red_intent: a callable giving Red's current (movement, target), or None.
+    """
+
+    def __init__(
+        self,
+        model,
+        replan_seconds: float = 1.0,
+        commit_seconds: float = 2.0,
+        horizon_seconds: float = 4.0,
+        withdraw_radius: float = 7.0,
+        red: str = "keep",
+        red_intent=None,
+        candidates=CANDIDATES,
+    ):
+        from sindy_wm.models.one_fit import intent_inputs
+
+        if red not in ("keep", "advance", "average", "worst"):
+            raise ValueError(red)
+        self.model, self.red, self.red_intent = model, red, red_intent
+        self.replan_seconds, self.commit_seconds, self.horizon_seconds = (
+            replan_seconds,
+            commit_seconds,
+            horizon_seconds,
+        )
+        self.withdraw_radius = withdraw_radius
+        self.candidates = tuple(candidates)
+        self.types = tuple(t.upper() for t in model.types)
+        self._steps, commit = round(horizon_seconds / DT), round(commit_seconds / DT)
+        n = len(self.candidates)
+        self._Ub, self._Fb = np.zeros((self._steps, n, 3)), np.zeros((self._steps, n))
+        u0, f0 = intent_inputs("advance", "nearest")
+        self._Ub[:], self._Fb[:] = u0, f0
+        for j, intent in enumerate(self.candidates):
+            u, f = intent_inputs(*intent)
+            self._Ub[:commit, j], self._Fb[:commit, j] = u, f
+        self._intent_inputs = intent_inputs
+
+    def params(self) -> dict:
+        return {
+            "replan_seconds": self.replan_seconds,
+            "commit_seconds": self.commit_seconds,
+            "horizon_seconds": self.horizon_seconds,
+            "withdraw_radius": self.withdraw_radius,
+            "red": self.red,
+            "block": self.model.block,
+            "candidates": [list(c) for c in self.candidates],
+        }
+
+    def reset(self, seed: int | None = None) -> None:
+        super().reset(seed)
+        self._step = 0
+        self._logger = None
+        self._current = IntentPolicy(*self.candidates[0], withdraw_radius=self.withdraw_radius)
+        self.log = []
+
+    def live_state(self, env):
+        """H, A, c, s of every (side, type) of the live game: {(side, type): float} each."""
+        from sindy_wm.envs.smaclite_snapshot import SnapshotLogger
+        from sindy_wm.states.margins import margin_points
+        from sindy_wm.states.typed import typed_states
+
+        if self._logger is None:
+            self._logger = SnapshotLogger(env)
+            snap = self._logger.start_episode()
+        else:
+            snap = self._logger.snapshot(step=0)
+        row = typed_states(snap, self.types, max_reach=6.0).iloc[0]
+        pts = margin_points(snap, self.types).iloc[0]
+        keys = [(s, t) for s in ("blue", "red") for t in self.model.types]
+        H = {k: float(row[f"health_{k[0]}_{k[1]}"]) for k in keys}
+        A = {k: float(row[f"alive_{k[0]}_{k[1]}"]) for k in keys}
+        c = {k: float(pts[f"c_{k[0]}_{k[1]}"]) for k in keys}
+        s = {k: max(float(pts[f"b_{k[0]}_{k[1]}"] - pts[f"f_{k[0]}_{k[1]}"]), 0.0) for k in keys}
+        s = {k: 0.0 if np.isnan(v) else v for k, v in s.items()}
+        return H, A, c, s
+
+    def _red_options(self):
+        if self.red == "advance":
+            return [("advance", "nearest")]
+        if self.red == "keep":
+            cur = self.red_intent() if self.red_intent is not None else None
+            return [tuple(cur) if cur is not None else ("advance", "nearest")]
+        return list(RED_INTENTS)
+
+    def predict(self, env) -> np.ndarray:
+        """Predicted margin (Blue minus Red hp) at the horizon per candidate, under the Red assumption."""
+        H, A, c, s = self.live_state(env)
+        reds = self._red_options()
+        n, m = len(self.candidates), len(reds)
+        N = n * m  # candidate-major: row i * m + r is candidate i against Red option r
+        rep = lambda d: {k: np.full(N, v) for k, v in d.items()}  # noqa: E731
+        Ur, Fr = np.zeros((self._steps, N, 3)), np.zeros((self._steps, N))
+        for r, intent in enumerate(reds):
+            u, f = self._intent_inputs(*intent)
+            Ur[:, r::m], Fr[:, r::m] = u, f
+        Ub, Fb = np.repeat(self._Ub, m, axis=1), np.repeat(self._Fb, m, axis=1)
+        with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+            out, _, _ = self.model.simulate(
+                rep(H), rep(A), rep(c), rep(s), {"blue": Ub, "red": Ur}, {"blue": Fb, "red": Fr}, self._steps
+            )
+        end = out[self._steps]
+        margin = (self.model.hp(end, "blue") - self.model.hp(end, "red")).reshape(n, m)
+        if self.red == "average":
+            return margin @ RED_WEIGHTS
+        if self.red == "worst":
+            return margin.min(axis=1)
+        return margin[:, 0]
+
+    def act(self, env: gym.Env) -> list[int]:
+        game = env.unwrapped
+        if self._logger is None:
+            self.live_state(env)  # record the roster while every unit is alive
+        if (
+            self._step % max(1, round(self.replan_seconds / env.seconds_per_step)) == 0
+            and game.agents
+            and game.enemies
+        ):
+            scores = self.predict(env)
+            self.log.append(scores)
+            best = int(np.argmax(scores))
+            self._current = IntentPolicy(*self.candidates[best], withdraw_radius=self.withdraw_radius)
+        self._step += 1
+        return self._current.act(env)
+
+    def setting(self) -> dict:
+        return {"movement": self._current.movement, "target": self._current.target}

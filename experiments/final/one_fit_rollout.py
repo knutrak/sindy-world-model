@@ -33,8 +33,8 @@ from centre_spread_types import build  # noqa: E402
 from one_fit import ARMIES, OUT, THR, load_rows  # noqa: E402
 
 from sindy_wm.models import universal as U  # noqa: E402
-from sindy_wm.models.centre_spread import interp_share  # noqa: E402
 from sindy_wm.models.intent_model import DT, add_controls  # noqa: E402
+from sindy_wm.models.one_fit import OneFit  # noqa: E402
 from sindy_wm.models.pipeline import signed_stlsq  # noqa: E402
 from sindy_wm.paths import DATA_DIR, RAW_DIR  # noqa: E402
 
@@ -107,110 +107,25 @@ def rate(model, eq, X, block):
 
 # ------------------------------------------------------------------ rollout
 def rollout(model, block, S, types, starts, oracle=False, wd_fire=False):
+    """`models.one_fit.OneFit.simulate` from the val states at `starts`, with both sides' real intents."""
     keys = [(s, t) for s in U.SIDES for t in types]
-    last = S["last"][starts]
-    N = len(starts)
-    H = {k: S[f"H_{k[0]}_{k[1]}"][starts].copy() for k in keys}
-    A = {k: S[f"A_{k[0]}_{k[1]}"][starts].copy() for k in keys}
-    H0, A0 = dict(H), dict(A)
-    c = {k: np.nan_to_num(S[f"c_{k[0]}_{k[1]}"][starts], nan=20.0) for k in keys}
-    sp = {k: np.nan_to_num(S[f"s_{k[0]}_{k[1]}"][starts]) for k in keys}
-    Aprev = {k: A[k].copy() for k in keys}
-    out = {0: {k: H[k].copy() for k in keys}}
-    Kpred = np.zeros((KMAX, N), bool)
-    blown = np.zeros(N, bool)
-    for j in range(KMAX):
-        idx = np.minimum(starts + j, last)
-        if oracle:
-            c = {k: np.nan_to_num(S[f"c_{k[0]}_{k[1]}"][idx], nan=20.0) for k in keys}
-            sp = {k: np.nan_to_num(S[f"s_{k[0]}_{k[1]}"][idx]) for k in keys}
-        Atot = {s: sum(A[(s, t)] for t in types) for s in U.SIDES}
-        Htot = {s: sum(H[(s, t)] for t in types) for s in U.SIDES}
-        R = {
-            k: A[k] * interp_share(c[k] - U.ALPHA * sp[k], c[k], c[k] + (1 - U.ALPHA) * sp[k], 10 * A[k])
-            for k in keys
-        }
-        Rtot = {s: sum(R[(s, t)] for t in types) for s in U.SIDES}
-        K = {s: np.minimum(1.0, 10 * Rtot[s]) for s in U.SIDES}
-        Kpred[j] = (K["blue"] >= 0.5) | (K["red"] >= 0.5)
-        sigma = {}
-        for s in U.SIDES:  # share of the enemy's fire on each own type
-            for t in types:
-                by_alive = np.divide(A[(s, t)], Atot[s], out=np.zeros(N), where=Atot[s] > 1e-9)
-                sigma[(s, t)] = np.where(
-                    Rtot[s] > 1e-9,
-                    np.divide(R[(s, t)], Rtot[s], out=np.zeros(N), where=Rtot[s] > 1e-9),
-                    by_alive,
-                )
-        D = {k: -(np.log(np.maximum(A[k], 1e-3)) - np.log(np.maximum(Aprev[k], 1e-3))) / DT for k in keys}
-        Dside = {
-            s: -(
-                np.log(np.maximum(Atot[s], 1e-3))
-                - np.log(np.maximum(sum(Aprev[(s, t)] for t in types), 1e-3))
-            )
-            / DT
-            for s in U.SIDES
-        }
-        new = {}
-        for k in keys:
-            s, t = k
-            o = U.OPP[s]
-            wA = np.maximum(Atot[o], 1e-9)
-            share_o = {b: A[(o, b)] / wA for b in types}
-            hp = U.full_health(t)
-            own_share = np.divide(A[k], Atot[s], out=np.zeros(N), where=Atot[s] > 1e-9)
-            X = U.Inputs(
-                H=H[k],
-                A=A[k],
-                H_opp=Htot[o],
-                A_opp=Atot[o],
-                c=c[k],
-                s=sp[k],
-                U_own=S[f"U_{s}"][idx],
-                focus_own=S[f"focus_{s}"][idx],
-                U_opp=S[f"U_{o}"][idx],
-                focus_opp=S[f"focus_{o}"][idx],
-                v_own=np.full(N, U.speed(t)),
-                v_opp=sum(share_o[b] * U.speed(b) for b in types),
-                l_own=np.full(N, U.spacing(t)),
-                l_opp=sum(share_o[b] * U.spacing(b) for b in types),
-                rho=sum(share_o[b] * U.reach(t, b) for b in types),
-                r_wd=np.full(N, float(S["r_wd"][s])),
-                r_wd_opp=np.full(N, float(S["r_wd"][o])),
-                D_own=D[k],
-                D_side=Dside[s],
-                D_opp=Dside[o],
-                # a withdrawing side walks away instead of shooting (wd_fire: the old rollout, it fires)
-                fire=sum(U.dps(a, t) * R[(o, a)] for a in types)
-                * sigma[k]
-                / hp
-                * (1.0 if wd_fire else 1 - S[f"U_{o}"][idx][:, 2]),
-                fire_alive=sum(U.dps(a, t) * A[(o, a)] for a in types) * own_share / hp,
-                H_rate=np.zeros(N),
-                K_own=K[s],
-                K_opp=K[o],
-            )
-            dH = rate(model, "health", X, block)
-            X.H_rate = dH
-            dA = rate(model, "alive", X, block)
-            dc = rate(model, "centre", X, block)
-            ds = rate(model, "spread", X, block)
-            alive = A[k] > 1e-9
-            Hn = np.clip(H[k] + DT * dH, 0, H0[k]) * alive
-            An = np.where(Hn > 0, np.clip(A[k] + DT * dA, 0, A0[k]), 0.0)
-            cn, sn = c[k] + DT * dc, np.maximum(sp[k] + DT * ds, 0)
-            blown |= ~(np.isfinite(Hn) & np.isfinite(cn) & np.isfinite(sn))
-            new[k] = (
-                np.nan_to_num(Hn),
-                np.nan_to_num(An),
-                np.nan_to_num(np.clip(cn, -10, 40), nan=20.0),
-                np.nan_to_num(np.clip(sn, 0, 30)),
-            )
-        Aprev = {k: A[k].copy() for k in keys}
-        for k in keys:
-            H[k], A[k], c[k], sp[k] = new[k]
-        out[j + 1] = {k: H[k].copy() for k in keys}
-    return out, Kpred, blown
+    idx = np.stack([np.minimum(starts + j, S["last"][starts]) for j in range(KMAX)])  # (KMAX, N)
+    m = OneFit(model, block, types, S["r_wd"])
+    at = lambda name: S[name][starts]  # noqa: E731
+    orc = None
+    if oracle:
+        orc = {q: {k: S[f"{q}_{k[0]}_{k[1]}"][idx] for k in keys} for q in ("c", "s")}
+    return m.simulate(
+        {k: at(f"H_{k[0]}_{k[1]}") for k in keys},
+        {k: at(f"A_{k[0]}_{k[1]}") for k in keys},
+        {k: at(f"c_{k[0]}_{k[1]}") for k in keys},
+        {k: at(f"s_{k[0]}_{k[1]}") for k in keys},
+        {s: S[f"U_{s}"][idx] for s in U.SIDES},
+        {s: S[f"focus_{s}"][idx] for s in U.SIDES},
+        KMAX,
+        oracle=orc,
+        wd_fire=wd_fire,
+    )
 
 
 def score(S, types, starts, out, Kpred=None):
