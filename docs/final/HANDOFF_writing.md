@@ -1,6 +1,6 @@
 # Handoff for writing: the one fit, its results, and the state of the report (30 Nov 2026)
 
-Entry point for the writing chat. Everything about the final model and its results that the report needs, where the
+Entry point for the writing chat (updated 30 Nov evening: ch. 1–5 of the report rewritten, see section 7). Everything about the final model and its results that the report needs, where the
 numbers live, what is still open, and how the report stands against the writing guide. Deadline: **16 Dec 2026**
 (preparation thesis, TTK4550-type fordypning, about 50 pages).
 
@@ -208,26 +208,83 @@ New battles in the simulator, seeds 65 000 000 +, 100 per army and kind of Red. 
   concise, without AI vagueness.
 - **Length:** about 50 pages for 15 sp.
 
-**State on 30 Nov** (words of LaTeX): ch1 1 787, ch2 background 267, ch3 related work 106, ch4 environment 2 133,
-ch5 method 4 299, ch6 results 215 (+ results/), ch7 discussion 519, ch8 58, abstract 56. Appendices A–D exist.
-- **Main gaps:**
-  - ch5 and ch6 describe the **old per-army pipeline** and old numbers.
-  - ch2 and ch3 are nearly empty.
-  - There is no sustainability section, and no literature search or AI use in ch1.
-  - The abstract and conclusion are stubs.
-- **Already in place:** RQs in ch1; a pipeline figure 5.1; discussion sections on the RQs, "discovered or designed?",
-  planning, limitations and relevance for FFI.
+**State on 30 Nov, evening (report commit 5d65e94, pushed to Overleaf).** Chapters 1–5 were rewritten for the one
+fit. Every rewritten part is marked in the PDF:
+- **Markers:** a green bar in the right margin and a green label `[Rewritten 30 Nov (one fit): …]`
+  (`\begin{rewritten}{…}`); single changed sentences are in green (`\new{…}`); inside guide boxes, only a green label
+  (`\rewritelabel{added note}`).
+- **Hiding them:** `\shownotesfalse` in `preamble/notes.tex` hides all markers; the text stays.
+- **Old text:** in the report's git history (commit d27c497).
+- **When Knut has read and accepted a part:** remove its markers.
 
-**Proposed order (results first):**
-1. **ch5 + ch6 (30 Nov – 4 Dec):** the one fit, with the old models as a short path section.
-2. **ch2 + ch3 (5–8 Dec).**
+**What each chapter now holds:**
+- **ch1:** motivation and RQs kept.
+  - The problem statement has both sides with intents and asks for one set of equations for every army, type and side.
+  - Scope is rewritten (5–24 units, Red with intents, the game's Red only as a test, unit statistics as the scenario
+    parameters the project description asks for).
+  - Contributions and outline are rewritten.
+- **ch2–3:** still mostly guide boxes. The system equation now has u_B, u_R and the unit statistics as π. Each guide
+  box has a note on what the one fit uses: STLSQ with standardisation and the sign rule, both sides' intents,
+  Savitzky-Golay bias on withdraw, the two bootstraps, and the Red assumptions in planning. ch3 also has sources to
+  find: parametric, constrained and grey-box SINDy; multi-type Lanchester.
+  **The theory prose is not written.**
+- **ch4:** Red plays its own intents in the data, and the game's Red only in tests. Intents and control vectors are
+  per side. Data collection describes exp17. The battle table is computed from exp17 train (median duration
+  11.9–30.0 s, Blue wins 50 % in every army). The splits are the four sets, with the test sets read once.
+- **ch5, rewritten throughout:**
+  - overview with a new figure 5.1 and table 5.1;
+  - the state (no distance);
+  - **new 5.3**, game inputs with the dps formula;
+  - 5.4, units in reach, contact, fire split and incoming fire with the withdraw rule;
+  - 5.5, the four equations with candidates and expected coefficients (table of the centre terms);
+  - 5.6, fitting on 3.7 M rows, plus the three libraries;
+  - **new 5.7**, simulation;
+  - baselines (persistence, per-army fits, generic and challenger, oracle c and s);
+  - metrics, checks (physics before fitting, expected values, stability, the two sides), development and test data,
+    and the planning test;
+  - the interface section is kept, with a TODO.
+  - **Fitted numbers are not in ch5; they go to ch6.**
+- **ch6–8, abstract:** untouched. They still describe the old pipeline. ch6 refers to the removed `sec:met:distance`,
+  so it shows `??` until it is rewritten.
+
+**Red TODOs Knut must decide (in the PDF):**
+1. **Red thread** (below): whether the path through earlier models goes into results or discussion; the outline in
+   ch1 and the guide box of ch5 depend on it.
+2. **State comparison:** does the comparison of team-level, unit-type and unit-level states (earlier models, RQ2) stay
+   a contribution, and where is it reported? This also decides the one or two sentences in 5.2 on why the final state
+   was chosen.
+3. **Earlier baselines:** linear extrapolation, Lanchester, team level and MLP. Run any of them for the one fit, or
+   report them only for the earlier models?
+4. **Figures:** make figures 4.x (battle frame, example battle) from exp17, and show Red's movement too.
+5. **Appendix B:** add exp17, with the earlier datasets as history.
+6. **Properties reference:** keep the reference to the properties experiment in 1.3?
+7. **Cut-off:** a date for model changes, then the test sets once.
+8. **Planner horizon:** the 6 s rerun.
+9. **Interface:** put the one fit behind it (Red's intent is now an input too).
+10. **Figure 5.1:** add a completion criterion for each step, as the writing guide asks.
+11. **Sign rule:** find a source (constrained SINDy?) or present it as a choice made here.
+
+**Still missing against the writing guide:** theory prose (ch2–3); the sustainability section (½–¾ page, required);
+the literature search and AI use in ch1 (the approach); the abstract as an elevator pitch; the conclusion; ch6 for
+the one fit.
+
+**Proposed order from here:**
+1. **ch6 results for the one fit (1–4 Dec):** fitted equations against the expected values, one-step R², rollouts
+   with intervals, the fire fix, the side symmetry, planning, and the test numbers once the cut-off is set.
+2. **ch2 + ch3 theory and related work (5–8 Dec).**
 3. **ch7, incl. sustainability (9–11 Dec).**
-4. **ch1, ch8, abstract (12–14 Dec).**
-5. **Read-through for the red thread, terms and references (15–16 Dec).**
+4. **ch1 approach (literature search, AI use), ch8, abstract (12–14 Dec).**
+5. **Read-through for the red thread, terms and references; remove the markers (15–16 Dec).**
 
 **Open question for Knut, which decides how ch5/6 are built:** is the red thread "a world model built in steps,
 ending in one fit for all battles" (old models as the path), or "one fit for all battles" from the start (old models
-only in the discussion and appendix)?
+only in the discussion and appendix)? Second open question raised on 30 Nov: should ch5 already argue that selecting
+among designed terms is still identification, or leave that argument entirely to "discovered or designed?" in ch7?
+
+**Compiling locally:** MacTeX's biber fails on this macOS. Make an arm64 copy with
+`lipo /Library/TeX/texbin/biber -thin arm64 -output <scratch>/bin/biber`, put it first in PATH, and run
+`latexmk -pdf -outdir=<scratch>/build main.tex`; the first run may need a second pass. To look at pages, render them
+with `gs -sDEVICE=png16m` (pdftoppm and pdftotext are not installed).
 
 ## 8. How to work with Knut
 
