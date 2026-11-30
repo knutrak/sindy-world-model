@@ -59,3 +59,12 @@ with exp20 (stand, exp17's radii) as reference. Decision rule, fixed before the 
 lower 8 s rollout centre error on val, averaged over the five armies, then the lower health error; if fixed and
 random are within 3 % on the centre error, random, because it also supports a planner that varies the radius.
 exp21 is then collected with the chosen rule; everything else in this protocol stands.
+
+## Amendment 2 (30 Nov): the radius rule
+
+The paired test under stand (docs/final/17_radius_rule.md; 2,500 train + 1,000 val battles per rule on the exp17
+seeds) gave, averaged over the five armies at 8 s on val: centre error random 0.465, fixed 0.490 (per army, for
+reference, 0.467); health error 0.048 / 0.059 (0.047); margin R² 0.504 / 0.454 (0.492). Random has the lower centre
+error by more than 3 %, so by the decision rule exp21 uses **largest reach + U[1, 3] per battle and side**
+(`collect_radius_rule.RandomStandSchedule`, margin from default_rng([seed, 7]); Red's from seed + RED_SEED_OFFSET).
+Fixed had the best one-step centre R² (0.391 against 0.345) but the worst rollouts. Everything else stands.

@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""Collect exp21: the exp17 design with stand instead of hold and one withdraw rule (docs/final/16_protocol_stand.md).
+"""Collect exp21: the exp17 design with stand instead of hold and a random withdraw margin (docs/final/16_protocol_stand.md).
 
     uv run scripts/collect_stand_final.py plan                      list every job and stop
     uv run scripts/collect_stand_final.py run train val test test_game_red
@@ -15,22 +15,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collect_final import TYPES as TYPES17  # noqa: E402
-from collect_stand import StandSchedule  # noqa: E402
+from collect_radius_rule import RandomStandSchedule  # noqa: E402
+from collect_random_wd import MARGIN  # noqa: E402
 
 from sindy_wm.envs.mirror import MirrorRed  # noqa: E402
 from sindy_wm.io.collect import collect  # noqa: E402
 from sindy_wm.paths import RAW_DIR  # noqa: E402
 
 RAW = RAW_DIR / "exp21_stand"
-MARGIN = 1.25
-REACH = {
-    "marines": 5.75,
-    "marauders": 6.0,
-    "stalkers": 6.0,
-    "mixed": 6.0,
-    "triple": 6.0,
-}  # the army's largest reach
-RADIUS = {a: r + MARGIN for a, r in REACH.items()}
 SPLITS = {  # battles per type, seed base, Red played by its own intents (False: the game's scripted Red)
     "train": (6000, 67_100_000, True),
     "val": (1000, 67_200_000, True),
@@ -55,13 +47,12 @@ def jobs(splits):
 def one(job):
     army, split, name, first, n, red = job
     scenario, sampler, _ = TYPES17[army]
-    wr = RADIUS[army]
     collect(
         dataset_dir=RAW / army / name,
-        policy=StandSchedule(withdraw_radius=wr),
+        policy=RandomStandSchedule(army),
         description=(
-            f"exp21 stand for hold, {army}, {split}: exp17 design with every hold segment played as stand and withdraw "
-            f"radius {wr} (largest reach + {MARGIN}); Red {'with its own random intents' if red else 'scripted by the game'} "
+            f"exp21 stand for hold, {army}, {split}: exp17 design with every hold segment played as stand and each side's "
+            f"withdraw radius = largest reach + U{list(MARGIN)} per battle (amendment 2); Red {'with its own random intents' if red else 'scripted by the game'} "
             "(docs/final/16_protocol_stand.md)."
         ),
         scenario=scenario,
@@ -71,7 +62,7 @@ def one(job):
         first_seed=first,
         allow_dirty=False,
         sampler=sampler,
-        red_policy=MirrorRed(StandSchedule(withdraw_radius=wr)) if red else None,
+        red_policy=MirrorRed(RandomStandSchedule(army)) if red else None,
         full_shields=True,
     )
     return name
@@ -87,7 +78,7 @@ def main():
     if a.what == "plan":
         for j in todo:
             print(
-                f"{j[0]:<9} {j[2]:<16} seeds {j[3]:,}-{j[3] + j[4] - 1:,}  radius {RADIUS[j[0]]}  Red {'intents' if j[5] else 'game script'}"
+                f"{j[0]:<9} {j[2]:<16} seeds {j[3]:,}-{j[3] + j[4] - 1:,}  Red {'intents' if j[5] else 'game script'}"
             )
         print(f"{len(todo)} jobs, {sum(j[4] for j in todo):,} battles")
         return
