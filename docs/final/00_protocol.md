@@ -155,3 +155,33 @@ against 0.47 map units/s); with independent schedules Blue won 0.499 [0.476, 0.5
 reached the 90 s limit in either case (6,004 battles), so the rule was not needed. The pilot collected with the rule
 (commit 9f8d6a0) is moved to `data/raw/exp17_final_pilot_rule/` and the pilot is collected again; nothing else
 changes.
+
+## Amendment 2 (8 Dec 2026, before the test sets are read): cut-off and the test
+
+**Cut-off.** The model is fixed: the physical shared model ("one fit") in
+`data/processed/exp17_final/one_fit/fit_rates.json`, simulated by `src/sindy_wm/models/one_fit.py` with the library in
+`src/sindy_wm/models/universal.py`. The reference models are those of the report: the challenger and generic one fits
+(same file), separate physical fits for each army (refitted on train by the evaluation script, same code as
+`one_fit_rollout.py`), Lanchester's law with the game's rates and fitted, the neural networks with all inputs and with
+states and intents only (`data/processed/exp17_final/baselines/`), the model given the measured centre and spread, and
+persistence. Linear extrapolation and the closure model are dropped from the list above (earlier models only).
+SHA-256 at the cut-off:
+
+```
+8bfe89f3e30a6584eaf4ac7e1c4b404938c1c4b915dd83b5182a4e98d715cc5a fit_rates.json
+fe4c5b9c785a78df3ae2db7f802c52eff32a64adfce1fe304e07e008105dd62e baselines/models.json
+50cd22321361d660b136e8b6f57dfbbc7bf7a17fb3606935ce01149b46d792c2 baselines/nn.pt
+c19f880b9789fdd3646428ccd07d4004800eb8b0847f7a4fe736c5c17075ef2c baselines/nn_raw.pt
+3f261713931f10cb3ef990051660a9e51fb04c2032e716ca91f62afb8a1e7fbd src/sindy_wm/models/universal.py
+d5e2dea75dc47a52e209f37b814c17ee465aa90ef8a3f6fa1997d94224ba486c src/sindy_wm/models/one_fit.py
+```
+
+**The test.** `experiments/final/test_eval.py` builds the two test sets (`test`, 2,000 battles per army, and
+`test_game_red`, 1,000) and evaluates them once, as on val: rollouts from every 8th step for 8 s with the real intents,
+health error and lead R² (Blue's health share minus Red's) at 1, 2, 4 and 8 s per army, centre error, 95 % bootstrap
+intervals by battle for the shared model and for its paired difference with the separate fits, and one-step R² of the
+four rates. The script refuses to run a second time. No pass rules.
+
+**Red's intent against the game's Red.** The game's script plays Red in `test_game_red`, so Red has no intent in the
+data, but the model needs one. Red's intent is given as advance with nearest at every step, the same assumption the
+planner makes against the game's Red (`docs/final/08_planning.md`).
