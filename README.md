@@ -1,6 +1,6 @@
 # SINDy world models of small-scale combat
 
-NTNU project with FFI (Phase 1: preparation report, autumn 2026; Phase 2: master's thesis, spring 2027).
+NTNU project with FFI
 Battles in [SMAClite](https://github.com/uoe-agents/smaclite) are turned into a compact world model by sparse
 identification (SINDy): one set of four equations (health, units alive, centre and spread of the distances to the
 enemy) shared by every army, unit type and side, with both sides' intents as inputs. Phase 2 uses the model as a
