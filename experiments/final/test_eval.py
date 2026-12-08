@@ -76,10 +76,23 @@ def radii(army, split):
     return {"blue": blue, "red": red}
 
 
+def points(army, split, types):
+    """Margin points; the test shards are built one by one (a glob for test_* would also match test_game_red)."""
+    up = tuple(t.upper() for t in types)
+    if split != "test":
+        return build(f"exp17_final/{army}", split, up)
+    parts = []
+    for k in (0, 1):
+        P = build(f"exp17_final/{army}", f"test_{k}", up)
+        P.index = P.index.set_levels(P.index.levels[0] + 1000 * k, level=0)
+        parts.append(P)
+    return pd.concat(parts)
+
+
 def series(army, split):
     types = ARMIES[army]
     st = load_typed(army, split)
-    P = build(f"exp17_final/{army}", split, tuple(t.upper() for t in types)).reindex(st.index)
+    P = points(army, split, types).reindex(st.index)
     S = {"r_wd": radii(army, split)}
     ep = st.index.get_level_values(0).to_numpy()
     n = len(st)

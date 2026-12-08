@@ -185,3 +185,8 @@ four rates. The script refuses to run a second time. No pass rules.
 **Red's intent against the game's Red.** The game's script plays Red in `test_game_red`, so Red has no intent in the
 data, but the model needs one. Red's intent is given as advance with nearest at every step, the same assumption the
 planner makes against the game's Red (`docs/final/08_planning.md`).
+
+**Note (8 Dec, same day).** The first run of `test_eval.py` (commit 3d73a65) stopped with an error while loading the
+margin points of the first test set: the loader looked for shard folders `test_*`, which also matched
+`test_game_red`. It stopped before any rollout or score was computed; only the typed states of the test sets were
+written. The loader now builds `test_0` and `test_1` one by one, and the evaluation is run again; nothing else changes.
