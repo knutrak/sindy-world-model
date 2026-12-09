@@ -25,7 +25,9 @@ Read this first in a new session. It replaces `HANDOFF_writing.md` (30 Nov) for 
 ## 3. Key numbers (validation / test)
 - One-step R² (physical): health 0.66, alive 0.26, centre 0.36, spread 0.10 (val and test identical to 2 decimals).
 - Lead R² at 8 s, mean over armies: val 0.49, **test 0.48**; health error at 8 s 0.053 / 0.054; persistence 0.24.
-- With measured positions: lead R² at 4 s 0.66-0.72 → movement is the largest error.
+- With measured centre and spread: lead R² at 4 s 0.66-0.72 (+~0.2) → movement is **a large part** of the error,
+  not "the largest" (changed 9 Dec, report 035a263): ~¾ of the 8 s health error remains with centre and spread
+  known, and no damage-side oracle was run, so no ranking of error sources is shown. Use this wording in ch. 7/8.
 - Contact predicted 0.38 s late. Physics check: health slope vs game fire 0.86 / 0.87 / 0.92 (marine/marauder/stalker).
 - Shared vs separate per-army fits (test): shared better for stalkers, mixed, three types; marines worse; marauders
   better up to 4 s, worse at 8 s.
