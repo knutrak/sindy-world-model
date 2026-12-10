@@ -246,3 +246,35 @@ random intent schedule. No oracle (its result does not depend on the model). The
   battles) and planhold - random, as in `08_planning.md`; wins.
 Expected beforehand: no change to the planning conclusion (the planner gap to a perfect model is 0.10-0.16, mainly
 movement); 100 battles give intervals of about +-0.03. Results in `27_spread_check.md`, whatever the outcome.
+
+## Amendment 5 (10 Dec 2026, before the data exist): the main model and a second test
+
+**Why.** Amendments 3 and 4 showed on fresh battles that holding the spread at its measured start value predicts
+the lead slightly better than the spread equation (H1), that the spread state is needed (H2), and that planning is
+as good (H3) (`27_spread_check.md`). That change was made after the first test (amendment 2) had been read, so the
+first test does not cover it. A second test set, as large as the first, is collected for it.
+
+**The main model (fixed now).** The physical shared model with the frozen coefficients (`fit_rates.json`,
+SHA-256 8bfe89f3...dd62e, unchanged) for health, units alive and centre, simulated by `one_fit.py` with
+`spread="hold"`: the spread of each type and side is read from the battle at the start of a prediction and kept
+constant. 16 fitted coefficients are in use (health 2, alive 1, centre 13); the spread equation is not used.
+Code at commit of this amendment; `one_fit.py` and `universal.py` as in amendment 3.
+
+**Data.** New splits in `scripts/collect_final.py`: `test2`, 2,000 battles per army, Red with its own intents,
+seeds 64 600 000 + 20 000 x type + 1,000 x shard; `test2_game_red`, 1,000 per army, Red played by the game's
+script, seeds 64 700 000 + 20 000 x type (never used before). Samplers, maps, withdraw radii, full shields as `test`.
+
+**Evaluation.** `experiments/final/test2_eval.py`, run once (it refuses a second run), as the first test: rollouts
+from every 8th step for 8 s with the real intents (against the game's Red: Red's intent advance/nearest, as in
+amendment 2); health error, lead R², centre error and contact arrival at 1, 2, 4, 8 s; 95 % bootstrap intervals by
+battle; the main model, the frozen model (spread equation) and persistence; paired bootstrap of main minus frozen;
+one-step R² of the rates.
+
+**Rule (fixed now).**
+- **H4, the main model is at least as good as the frozen model on the new test:** on `test2`, its mean lead R² over
+  the armies is not below the frozen model's at 4 s and at 8 s, and the paired 95 % interval of main minus frozen is
+  not entirely below 0 in at least 4 of 5 armies at both horizons.
+- Reported without a rule: `test2_game_red` (the same comparison), the main model's scores with intervals, and the
+  frozen model on `test2` next to its first-test values (lead R² 0.480 at 8 s).
+Results in `docs/final/28_test2.md`, whatever the outcome. The first test (amendment 2) stays the blind test of the
+frozen model; the second is the blind test of the main model.
