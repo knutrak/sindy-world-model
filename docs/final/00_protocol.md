@@ -223,3 +223,26 @@ descriptive); paired bootstrap by battle (1,000) of hold - model and zero - mode
 - Reported without a rule: the frozen model's lead R² next to its test value (0.480 at 8 s), health error, contact
   arrival, LTD2.
 Results are reported whatever the outcome, in `docs/final/27_spread_check.md`.
+
+## Amendment 4 (10 Dec 2026, before the battles are played): planning with the spread held
+
+**Why.** Amendment 3 passed: holding the spread at its measured start value predicts the lead slightly better than
+the spread equation (`27_spread_check.md`). If the model with the spread held is used in the report, its planning
+result is needed too.
+
+**Battles.** As `08_planning.md` (`experiments/final/planning.py`: maps, samplers, withdraw radii, full shields,
+90 s limit, both kinds of Red), 100 new battles per army and Red kind, seeds 66 000 000 + 20 000 x army + 10 000 x Red
+kind (never used before; 65, 67 and 68 million are used). Output suffix `_spread_check`.
+
+**Policies, all on the same battles.** `plan-keep:h4` (the planner of the report: re-plan every 1 s, candidate for
+2 s then advance/nearest to 4 s, Red assumed to keep its intent), `planhold-keep:h4` (the same, with
+`OneFitPlannerPolicy(spread="hold")`: the live spread kept through the look-ahead), the five fixed intents, and the
+random intent schedule. No oracle (its result does not depend on the model). The frozen coefficients are unchanged.
+
+**Rule (fixed now).**
+- **H3, planning with the spread held is not worse:** the paired 95 % interval (bootstrap over seeds) of
+  planhold - plan in final health margin is not entirely below 0 in at least 4 of 5 armies, for each kind of Red.
+- Reported without a rule: planhold - plan per army and its mean; planhold - best fixed intent (picked on the same
+  battles) and planhold - random, as in `08_planning.md`; wins.
+Expected beforehand: no change to the planning conclusion (the planner gap to a perfect model is 0.10-0.16, mainly
+movement); 100 battles give intervals of about +-0.03. Results in `27_spread_check.md`, whatever the outcome.

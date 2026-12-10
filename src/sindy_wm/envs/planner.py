@@ -644,12 +644,14 @@ class OneFitPlannerPolicy(Policy):
         red: str = "keep",
         red_intent=None,
         candidates=CANDIDATES,
+        spread: str = "model",
     ):
         from sindy_wm.models.one_fit import intent_inputs
 
         if red not in ("keep", "advance", "average", "worst"):
             raise ValueError(red)
         self.model, self.red, self.red_intent = model, red, red_intent
+        self.spread = spread  # "model" (default) or "hold" (live spread kept, docs/final/27)
         self.replan_seconds, self.commit_seconds, self.horizon_seconds = (
             replan_seconds,
             commit_seconds,
@@ -676,6 +678,7 @@ class OneFitPlannerPolicy(Policy):
             "withdraw_radius": self.withdraw_radius,
             "red": self.red,
             "block": self.model.block,
+            "spread": self.spread,
             "candidates": [list(c) for c in self.candidates],
         }
 
@@ -729,7 +732,14 @@ class OneFitPlannerPolicy(Policy):
         Ub, Fb = np.repeat(self._Ub, m, axis=1), np.repeat(self._Fb, m, axis=1)
         with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
             out, _, _ = self.model.simulate(
-                rep(H), rep(A), rep(c), rep(s), {"blue": Ub, "red": Ur}, {"blue": Fb, "red": Fr}, self._steps
+                rep(H),
+                rep(A),
+                rep(c),
+                rep(s),
+                {"blue": Ub, "red": Ur},
+                {"blue": Fb, "red": Fr},
+                self._steps,
+                spread=self.spread,
             )
         end = out[self._steps]
         margin = (self.model.hp(end, "blue") - self.model.hp(end, "red")).reshape(n, m)

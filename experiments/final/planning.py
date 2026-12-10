@@ -11,6 +11,7 @@ own random intent schedule (as in the data, `MirrorRed(IntentSchedule)`, its own
 Every Blue policy meets the same battles (same seeds: same units, spawn, start health and Red schedule).
 
 Blue policies:
+    planhold-<red>:h<H>  as plan-<red>, with the spread held at its live value (amendment 4, 27_spread_check)
     plan-<red>:h<H>   the one fit (physical library) as the world model, re-plan every 1 s, candidate for 2 s then
                       advance/nearest to H s; <red> is the assumption about Red's intent (keep / average / worst,
                       `envs.planner.OneFitPlannerPolicy`); against the game's script, keep = advance/nearest
@@ -18,6 +19,10 @@ Blue policies:
     random            the data's random intent schedule
     oracle:h<H>       the same planning scheme with the real simulator as the model (copies of the game and of
                       Red's policy, so it also knows Red's future intents): what a perfect model would reach
+    oracle-keep:h<H>  the fair oracle (added 9 Dec, report review): a copy of the game, but in the copy Red keeps
+                      its current intent (read from Red's policy, as plan-keep does), so it does not know Red's
+                      future intents. Splits the plan-keep vs oracle gap into model error and knowledge of Red.
+                      Run against Red's random intents only (against the script it would equal oracle).
 Score: final health margin (Blue minus Red, share of the side's full health at the start), and wins.
 Rows: data/processed/exp17_final/planning/<army>_<red>.csv (one per seed and policy; reruns skip done rows).
 """
@@ -88,6 +93,25 @@ class TrueOracle(OraclePlannerPolicy):
         return self._score(sim.unwrapped)
 
 
+class KeepOracle(TrueOracle):
+    """The fair oracle: the copy's Red keeps its current intent, so the copy knows the game but not Red's future."""
+
+    live_red = None
+
+    def _lookahead(self, env, intent):
+        if self.live_red is None:  # the game's script: the copy runs the script itself, as in oracle
+            self.red = None
+            return super()._lookahead(env, intent)
+        movement, target = "advance", "nearest"
+        if self.live_red.policy._current is not None:
+            st = self.live_red.policy.setting()
+            movement, target = st["movement"], st["target"]
+        keep = IntentPolicy(movement, target, withdraw_radius=self.withdraw_radius)
+        keep.reset(0)
+        self.red = MirrorRed(keep)
+        return super()._lookahead(env, intent)
+
+
 def make_policy(name, army, wd, red_policy):
     if name.startswith("fixed:"):
         return IntentPolicy(*name.split(":")[1].split("/"), withdraw_radius=wd)
@@ -99,6 +123,10 @@ def make_policy(name, army, wd, red_policy):
         p = TrueOracle(commit_seconds=2.0, horizon_seconds=h, withdraw_radius=wd)
         p.red = red_policy
         return p
+    if kind == "oracle-keep":
+        p = KeepOracle(commit_seconds=2.0, horizon_seconds=h, withdraw_radius=wd)
+        p.live_red = red_policy
+        return p
     model = OneFit.load(OUT / "fit_rates.json", ARMIES[army], {"blue": wd, "red": wd})
 
     def red_intent():
@@ -109,6 +137,7 @@ def make_policy(name, army, wd, red_policy):
 
     return OneFitPlannerPolicy(
         model,
+        spread="hold" if kind.startswith("planhold") else "model",
         commit_seconds=2.0,
         horizon_seconds=h,
         withdraw_radius=wd,
@@ -266,6 +295,7 @@ def analyse(tag=""):
 
 
 def main():
+    global FIRST_SEED
     a = argparse.ArgumentParser()
     a.add_argument("what", choices=["smoke", "run", "analyse"])
     a.add_argument("--n", type=int, default=100)
@@ -274,15 +304,20 @@ def main():
     a.add_argument("--red", nargs="*", default=list(REDS))
     a.add_argument("--workers", type=int, default=8)
     a.add_argument("--out")
+    a.add_argument(
+        "--first-seed", type=int, default=FIRST_SEED, help="65 000 000 (08_planning); 66 000 000 (27)"
+    )
+    a.add_argument("--tag", default="", help="file suffix, e.g. _spread_check")
     args = a.parse_args()
+    FIRST_SEED = args.first_seed  # seeds go into the jobs here, in the main process
     if args.what == "smoke":
         run(args.armies, args.red, args.policies, 1, args.workers, tag="_smoke")
         print(analyse("_smoke"))
         return
     if args.what == "run":
-        run(args.armies, args.red, args.policies, args.n, args.workers)
+        run(args.armies, args.red, args.policies, args.n, args.workers, tag=args.tag)
         return
-    text = analyse()
+    text = analyse(args.tag)
     print(text)
     if args.out:
         Path(args.out).write_text(text + "\n")
