@@ -56,7 +56,20 @@ class OneFit:
         L = U.library(eq, X, self.block)
         return sum(c * L[q] for q, c in zip(m["names"], m["coef"], strict=True) if c) + np.zeros(len(X.H))
 
-    def simulate(self, H0, A0, c0, s0, U_in, focus, steps, oracle=None, wd_fire=False, contact_at="reach"):
+    def simulate(
+        self,
+        H0,
+        A0,
+        c0,
+        s0,
+        U_in,
+        focus,
+        steps,
+        oracle=None,
+        wd_fire=False,
+        contact_at="reach",
+        spread="model",
+    ):
         """Roll forward `steps` steps of DT from N start states.
 
         H0, A0, c0, s0: {(side, type): (N,)}; c0 NaN (no enemy) is read as far apart (20), s0 NaN as 0.
@@ -67,6 +80,9 @@ class OneFit:
         contact_at: "reach" (default): team contact K from the units in reach; "order": K from the units that
             can be ordered to attack, margin < MAX_REACH - rho (the contact of hold, 6 map units centre to
             centre; differs from the reach only for marines). Fire always uses the units in reach.
+        spread: "model" (default) steps the spread with its equation; "hold" keeps each start spread;
+            "zero" sets the spread to 0 (front = centre = back). Spread ablation, docs/final/26.
+        The predicted units alive are kept in `self.last_A` like the centres.
         The predicted centres are kept in `self.last_c` ({j: {k: (N,)}}, j = 0..steps).
         Returns (H: {j: {k: (N,)}} for j = 0..steps, contact predicted (steps, N), blown (N,)).
         """
@@ -78,9 +94,12 @@ class OneFit:
         Hmax, Amax = dict(H), dict(A)
         c = {k: np.nan_to_num(np.asarray(c0[k], float), nan=20.0) for k in keys}
         sp = {k: np.nan_to_num(np.asarray(s0[k], float)) for k in keys}
+        if spread == "zero":
+            sp = {k: np.zeros_like(sp[k]) for k in keys}
         Aprev = {k: A[k].copy() for k in keys}
         out = {0: {k: H[k].copy() for k in keys}}
         self.last_c = {0: {k: c[k].copy() for k in keys}}
+        self.last_A = {0: {k: A[k].copy() for k in keys}}
         Kpred = np.zeros((steps, N), bool)
         blown = np.zeros(N, bool)
         for j in range(steps):
@@ -174,6 +193,8 @@ class OneFit:
                 Hn = np.clip(H[k] + DT * dH, 0, Hmax[k]) * alive
                 An = np.where(Hn > 0, np.clip(A[k] + DT * dA, 0, Amax[k]), 0.0)
                 cn, sn = c[k] + DT * dc, np.maximum(sp[k] + DT * ds, 0)
+                if spread != "model":
+                    sn = sp[k]
                 blown |= ~(np.isfinite(Hn) & np.isfinite(cn) & np.isfinite(sn))
                 new[k] = (
                     np.nan_to_num(Hn),
@@ -186,6 +207,7 @@ class OneFit:
                 H[k], A[k], c[k], sp[k] = new[k]
             out[j + 1] = {k: H[k].copy() for k in keys}
             self.last_c[j + 1] = {k: c[k].copy() for k in keys}
+            self.last_A[j + 1] = {k: A[k].copy() for k in keys}
         return out, Kpred, blown
 
     def hp(self, H, side):

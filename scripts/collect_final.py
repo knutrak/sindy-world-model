@@ -40,6 +40,7 @@ SPLITS = {  # battles per type, seed base, Red played by its own intents (False:
     "val": (1000, 64_200_000, True),
     "test": (2000, 64_300_000, True),
     "test_game_red": (1000, 64_400_000, False),
+    "check": (1000, 64_500_000, True),  # spread check, amendment 3 (docs/final/00_protocol.md)
 }
 SHARD = 1000
 

@@ -190,3 +190,36 @@ planner makes against the game's Red (`docs/final/08_planning.md`).
 margin points of the first test set: the loader looked for shard folders `test_*`, which also matched
 `test_game_red`. It stopped before any rollout or score was computed; only the typed states of the test sets were
 written. The loader now builds `test_0` and `test_1` one by one, and the evaluation is run again; nothing else changes.
+
+## Amendment 3 (10 Dec 2026, before the data exist): spread check on fresh battles
+
+**Why.** On val, the frozen model was simulated with the spread stepped by its equation (as frozen), held at its
+measured value at the start of each rollout, and set to 0 (`docs/final/26_spread_ablation.md`). Holding it was
+slightly better than its equation in every army; setting it to 0 halved the lead R². This was found on val, which
+was used during development, and the test sets are spent, so it is checked once on battles never used before.
+
+**Data.** New split `check` in `scripts/collect_final.py`: 1,000 battles per army (5,000 in all), Red with its own
+random intents, the same samplers, maps, withdraw radii and full shields as `test`; seeds 64 500 000 + 20 000 x type
+(never used before). No game's-Red set and no planning (kept lean, Knut).
+
+**Model.** Unchanged: `fit_rates.json` (SHA-256 8bfe89f3...dd62e, as in amendment 2) and `universal.py`
+(3f261713...2e). `one_fit.py` has two additions since amendment 2: the `spread=` option of `simulate` ("model",
+the default, is the frozen rollout; "hold"; "zero") and `last_A` (the predicted units alive, kept for the LTD2
+score). The default reproduces the stored val scores exactly (marines lead R² 0.5357, 0.5284, 0.4975, 0.4398 at
+1, 2, 4, 8 s in both `rollout_val.csv` and the ablation). SHA-256 of the new `one_fit.py`:
+2b33db98ae674edf091b5abcea1a5c0f729b00c22a4589bc5c8b63d0b409b301.
+
+**Evaluation.** `experiments/final/spread_check.py`, run once (it refuses a second run): rollouts from every 8th
+step for 8 s with the real intents, as on val; health error, lead R², contact arrival, and lead R² in LTD2 terms
+(per side the sum over types of units x sqrt(health per unit) x mean dps, as a share of its battle-start value;
+descriptive); paired bootstrap by battle (1,000) of hold - model and zero - model.
+
+**Rules (fixed now).**
+- **H1, a fixed spread is at least as good:** the mean over armies of lead R² for hold is not below model at 4 s and
+  at 8 s, and the paired 95 % interval of hold - model is not entirely below 0 in at least 4 of 5 armies at both
+  horizons.
+- **H2, the spread is needed:** at 4 s, lead R² for zero is below model with the paired interval entirely below 0
+  in all 5 armies.
+- Reported without a rule: the frozen model's lead R² next to its test value (0.480 at 8 s), health error, contact
+  arrival, LTD2.
+Results are reported whatever the outcome, in `docs/final/27_spread_check.md`.
