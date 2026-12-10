@@ -33,20 +33,29 @@ SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]  # categorical 
 MUTED = "0.45"
 plt.rcParams.update(
     {
-        "font.size": 9,
+        "font.size": 8.5,
+        "legend.fontsize": 8,
         "axes.spines.top": False,
         "axes.spines.right": False,
         "axes.titlelocation": "left",
-        "axes.titlesize": 10,
+        "axes.titlesize": 9,
     }
 )
 
 
+def final_val():
+    """The final model (spread held, docs/final/26-28) on val: spread_ablation scores, mode hold."""
+    f = DATA / "one_fit" / "spread_ablation"
+    d = pd.concat([pd.read_csv(f / f"scores_{a}.csv") for a in ARMIES])
+    return d[d.spread == "hold"].rename(columns={"lead R2": "margin R²"})
+
+
 def horizon():
     d = pd.read_csv(DATA / "one_fit" / "rollout_val.csv")
-    fig, (a, b) = plt.subplots(1, 2, figsize=(9.0, 3.4))
+    fin = final_val()
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.30, 3.09))
     for army, col in zip(ARMIES, SERIES, strict=True):
-        g = d[(d.army == army) & (d.model == "one fit, physical")].sort_values("h")
+        g = fin[fin.army == army].sort_values("h")
         a.plot(g.h, g["margin R²"], color=col, lw=2, marker="o", ms=5, label=NAMES[army])
         b.plot(g.h, g["health error"], color=col, lw=2, marker="o", ms=5, label=NAMES[army])
     p = d[d.model == "persistence"].groupby("h")["health error"].mean()
@@ -92,11 +101,11 @@ def planning():
             }
         )
     t = pd.DataFrame(rows).set_index("army")
-    fig, ax = plt.subplots(figsize=(7.0, 3.0))
+    fig, ax = plt.subplots(figsize=(6.30, 3.51))
     y = range(len(ARMIES))
     for (col, c), dy in zip(zip(t.columns, SERIES, strict=False), (-0.21, -0.07, 0.07, 0.21), strict=True):
         ax.scatter(
-            t[col], [i + dy for i in y], color=c, s=40, zorder=3, label=col, edgecolors="white", linewidths=1
+            t[col], [i + dy for i in y], color=c, s=60, zorder=3, label=col, edgecolors="white", linewidths=1
         )
     ax.axvline(0, color="0.6", lw=0.8)
     ax.set_yticks(list(y), [NAMES[a] for a in ARMIES])
@@ -128,7 +137,7 @@ SIX = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#6250d6"]
 def baselines():
     R = pd.read_csv(BASE / "rollout.csv")
     m = R.groupby(["model", "h"])[["margin R²", "health error"]].mean().reset_index()
-    fig, (a, b) = plt.subplots(1, 2, figsize=(9.0, 3.6))
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.30, 3.6))
     for name, col in zip(MODELS, SIX, strict=True):
         g = m[m.model == name]
         a.plot(g.h, g["margin R²"], color=col, lw=2, marker="o", ms=5, label=LABEL[name])
@@ -152,15 +161,15 @@ def baselines():
     a.set_ylim(-0.25, 0.7)
     lg = m[m.model == "Lanchester (game)"]
     a.annotate(
-        f"Lanchester, game's rates: {lg['margin R²'].max():.1f} to {lg['margin R²'].min():.1f} (below the axis)",
+        f"Lanchester, game's rates: {lg['margin R²'].max():.1f} to {lg['margin R²'].min():.1f} off scale",
         (1, -0.22),
         fontsize=8,
         color=SIX[2],
     )
-    a.set_title("(a) Share of the change in Blue's lead predicted")
+    a.set_title("(a) Change in Blue's lead predicted")
     a.set_ylabel("lead $R^2$ (mean over armies)")
     b.set_title("(b) Error in each side's health")
-    b.set_ylabel("share of start health (mean over armies)")
+    b.set_ylabel("share of start health")
     b.set_ylim(0, None)
     fig.legend(
         *a.get_legend_handles_labels(),
@@ -185,7 +194,8 @@ def sparsity():
         "centre": "(c) Centre of the margins",
         "spread": "(d) Spread of the margins",
     }
-    fig, axes = plt.subplots(1, 4, figsize=(11.0, 3.0))
+    fig, axes = plt.subplots(2, 2, figsize=(6.30, 4.8))
+    axes = axes.ravel()
     for ax, eq in zip(axes, ["health", "alive", "centre", "spread"], strict=True):
         for block, col, lab in (
             ("physical", SERIES[0], "physical library"),
@@ -215,9 +225,10 @@ def sparsity():
         ax.grid(axis="y", color="0.9", lw=0.8)
         ax.set_ylim(min(0, ax.get_ylim()[0]), None)
     axes[0].set_ylabel("one-step $R^2$ (validation)")
+    axes[2].set_ylabel("one-step $R^2$ (validation)")
     h, lab = axes[0].get_legend_handles_labels()
-    fig.legend(h, lab, frameon=False, fontsize=8, loc="lower center", ncols=4, bbox_to_anchor=(0.5, -0.02))
-    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    fig.legend(h, lab, frameon=False, fontsize=8, loc="lower center", ncols=4, bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
     fig.savefig(FIG / "res_sparsity.pdf")
 
 
@@ -229,7 +240,7 @@ def example_battle(army="mixed", ep=None):
         ep = int(game.groupby("ep").start.max().idxmax())
     g = game[game.ep == ep].sort_values("start")
     show = ["one fit", "Lanchester (game)", "neural network"]
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.1), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(6.30, 2.9), sharey=True)
     for ax, name, col in zip(axes, show, (SIX[0], SIX[2], SIX[1]), strict=True):
         ax.plot(g.start / 8, g.margin, color="0.15", lw=1.8, label="game")
         p = T[(T.model == name) & (T.ep == ep)]
@@ -250,7 +261,7 @@ def example_battle(army="mixed", ep=None):
         ax.set_title(LABEL[name])
         ax.set_xlabel("time in the battle (s)")
         ax.grid(axis="y", color="0.9", lw=0.8)
-    axes[0].set_ylabel("Blue's lead (health share minus Red's)")
+    axes[0].set_ylabel("Blue's lead")
     h0, l0 = axes[0].get_legend_handles_labels()
     fig.legend(
         h0[:1],
@@ -267,18 +278,19 @@ def example_battle(army="mixed", ep=None):
 
 # ------------------------------------------------------------------ test against validation (test_eval.py)
 def val_test():
-    V = pd.read_csv(DATA / "one_fit" / "rollout_val.csv")
-    V = V[V.model == "one fit, physical"].assign(split="val")
-    T = pd.read_csv(DATA / "test_eval" / "rollout_test.csv")
-    T = T[T.model == "shared model"]
+    V = final_val().assign(split="val")
+    T = pd.read_csv(DATA / "test2_eval" / "rollout_test2.csv")
+    T = T[T.model == "main model (spread held)"].replace(
+        {"split": {"test2": "test", "test2_game_red": "test_game_red"}}
+    )
     D = pd.concat([V[["split", "army", "h", "lead R²" if "lead R²" in V else "margin R²"]].rename(columns={"margin R²": "lead R²"}),
                    T[["split", "army", "h", "lead R²"]]])  # fmt: skip
     sets = [
         ("val", "validation", SERIES[0], "o"),
-        ("test", "test", SERIES[1], "s"),
-        ("test_game_red", "test, the game's Red", SERIES[2], "D"),
+        ("test", "second test", SERIES[1], "s"),
+        ("test_game_red", "second test, the game's Red", SERIES[2], "D"),
     ]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(9.0, 3.4), gridspec_kw={"width_ratios": [1, 1.25]})
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.30, 3.09), gridspec_kw={"width_ratios": [1, 1.25]})
     for split, lab, col, mk in sets:
         g = D[D.split == split].groupby("h")["lead R²"].mean()
         a.plot(g.index, g.values, color=col, lw=2, marker=mk, ms=5, label=lab)
@@ -286,7 +298,8 @@ def val_test():
     a.set_xlabel("prediction horizon (s)")
     a.set_ylabel("lead $R^2$ (mean over armies)")
     a.set_title("(a) Over the horizon")
-    a.set_ylim(0, 0.7)
+    a.set_ylim(-0.05, 0.7)
+    a.axhline(0, color="0.6", lw=0.8)
     a.grid(axis="y", color="0.9", lw=0.8)
     a.legend(frameon=False, fontsize=8, loc="lower left")
     for k, (split, _lab, col, mk) in enumerate(sets):
@@ -335,7 +348,7 @@ def example_states(army="marines"):
     e = int((length.loc[ok] - med).abs().idxmin())
     w = np.flatnonzero(S["ep"] == e)
     t = (w - w[0]) * 0.125
-    fig = plt.figure(figsize=(9.0, 5.0))
+    fig = plt.figure(figsize=(6.30, 4.55))
     gs = fig.add_gridspec(3, 2, height_ratios=[1, 1, 0.22], hspace=0.55, wspace=0.25)
     panels = [
         (gs[0, 0], "H", "(a) Health $H$", "ten full units"),
@@ -356,7 +369,7 @@ def example_states(army="marines"):
                 xytext=(-4, -10),
                 textcoords="offset points",
                 ha="right",
-                fontsize=7,
+                fontsize=7.5,
                 color=MUTED,
             )
         ax.set_title(title)
@@ -390,11 +403,11 @@ def margin_schematic():
     d = np.array([4.9, 5.5, 6.3, 6.9, 7.4, 8.1, 9.2])  # distances of seven Blue units to their nearest enemy
     m = d - rho
     f, c, b = m.min(), np.median(m), m.max()
-    fig, (a, bx) = plt.subplots(1, 2, figsize=(9.0, 3.3), gridspec_kw={"width_ratios": [1.25, 1]})
+    fig, (a, bx) = plt.subplots(1, 2, figsize=(6.30, 3.00), gridspec_kw={"width_ratios": [1.25, 1]})
     a.axvspan(0, rho, color="0.93", lw=0)
     a.axvline(rho, color="0.55", lw=1, ls="--")
     a.axvline(r_wd, color="#6250d6", lw=1, ls=":")
-    a.text(rho / 2, 7.6, "enemy's reach $\\rho$", ha="center", fontsize=8, color="0.35")
+    a.text(rho / 2, 7.6, "reach $\\rho$", ha="center", fontsize=8, color="0.35")
     a.text(r_wd + 0.08, 7.6, "withdraw radius", ha="left", fontsize=8, color="#6250d6")
     a.scatter([0] * 7, range(7), color=SIDE["red"], s=55, zorder=3)
     for k, (di, mi) in enumerate(zip(d, m, strict=True)):
@@ -445,7 +458,7 @@ def physics():
     z = np.load(DATA / "one_fit" / "rows_train.npz")
     keys = pd.read_parquet(DATA / "one_fit" / "keys_train.parquet", columns=["type", "dH"])
     fire, dH, typ = z["fire"], keys.dH.to_numpy(), keys.type.to_numpy()
-    fig, ax = plt.subplots(figsize=(5.2, 3.8))
+    fig, ax = plt.subplots(figsize=(3.91, 3.71))
     hi = np.quantile(fire, 0.995)
     edges = np.linspace(0, hi, 25)
     slopes = {}
